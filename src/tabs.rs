@@ -479,6 +479,74 @@ mod tests {
     }
 
     #[test]
+    fn a_right_click_opens_the_menu_of_that_tab() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip::new(Id::new("menu"));
+        let p = Palette::family(egui::Theme::Dark);
+        let tabs = views(3);
+        let views: Vec<TabView> = tabs
+            .iter()
+            .map(|(k, label)| TabView {
+                key: *k,
+                active: *k == 0,
+                label,
+                icon: None,
+                icon_color: None,
+                modified: false,
+                tooltip: None,
+            })
+            .collect();
+        let mut layout = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| {
+            layout = strip.show(ui, &views, &p, |_, _| {}, |_| {});
+        });
+        let mut asked = Vec::new();
+        let at = layout.tab_rects[2].center();
+        click(&ctx, at, PointerButton::Secondary, |ui| {
+            strip.show(ui, &views, &p, |_, key| asked.push(key), |_| {});
+        });
+        frame(&ctx, vec![], |ui| {
+            strip.show(ui, &views, &p, |_, key| asked.push(key), |_| {});
+        });
+        assert!(!asked.is_empty(), "the menu was not shown");
+        assert!(asked.iter().all(|k| *k == 2), "{asked:?}");
+    }
+
+    #[test]
+    fn the_newly_active_tab_is_scrolled_into_view() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip::new(Id::new("scroll"));
+        let tabs = views(31);
+        let mut left = 0.0;
+        let mut out = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| {
+            left = ui.max_rect().left();
+            out = run(ui, &strip, &tabs, 0);
+        });
+        let room = left + ui_room(&ctx);
+        assert!(
+            out.tab_rects[30].right() > room,
+            "the last tab starts hidden"
+        );
+        // The scroll is animated (a third of a second at most).
+        for _ in 0..30 {
+            frame(&ctx, vec![], |ui| out = run(ui, &strip, &tabs, 30));
+        }
+        let last = out.tab_rects[30];
+        assert!(
+            last.left() >= left - 0.5 && last.right() <= room + 0.5,
+            "{last:?} outside {left}..{room}"
+        );
+    }
+
+    /// The width the strips of `ctx`'s frames give their tabs.
+    fn ui_room(ctx: &egui::Context) -> f32 {
+        let mut width = 0.0;
+        frame(ctx, vec![], |ui| width = ui.available_width());
+        width - TRAILING
+    }
+
+    #[test]
     fn the_cross_closes_without_activating() {
         let ctx = egui::Context::default();
         let strip = TabStrip::new(Id::new("x"));

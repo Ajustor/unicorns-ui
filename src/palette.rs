@@ -48,6 +48,8 @@ pub struct Palette {
     pub accent: Color32,
     /// The accent as text, readable on `panel`.
     pub accent_text: Color32,
+    /// The second accent: marks, dots, the dragged tab's bar, the chrome's
+    /// focus. The family's cyan; a seeded palette's accent.
     pub cyan: Color32,
     // Meaning
     pub error: Color32,
@@ -160,7 +162,9 @@ impl Palette {
             text_weak: mix(fg, bg, 0.40),
             accent,
             accent_text: readable_on(accent, panel, 4.5),
-            cyan: family.cyan,
+            // The second accent: the accent itself, readable on panels as
+            // an icon or a mark (3:1).
+            cyan: readable_on(accent, panel, 3.0),
             error: family.error,
             warning: family.warning,
             success: family.success,
@@ -360,6 +364,17 @@ mod tests {
         for stop in p.gradient {
             assert!(stop.g() >= stop.r() && stop.g() >= stop.b(), "{stop:?}");
         }
+    }
+
+    #[test]
+    fn the_seed_cyan_follows_the_accent() {
+        let red = Palette::from_seed(c([39, 40, 34]), c([248, 248, 242]), Color32::RED);
+        assert_ne!(red.cyan, Palette::family(Theme::Dark).cyan);
+        assert!(red.cyan.r() > red.cyan.b(), "{:?}", red.cyan);
+        assert!(contrast(red.cyan, red.panel) >= 3.0);
+        // The family's stays.
+        assert_eq!(Palette::family(Theme::Dark).cyan, rgb(0x5adcff));
+        assert_eq!(Palette::family(Theme::Light).cyan, rgb(0x0b6e8c));
     }
 
     #[test]

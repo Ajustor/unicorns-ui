@@ -5,16 +5,31 @@ Coding Unicorns: night purple and cyan, a gradient title bar without the
 system's frame, the system's UI font, Phosphor icons.
 
 ```toml
-unicorns-ui = { git = "https://github.com/Ajustor/unicornsUi", tag = "v0.1.0" }
+unicorns-ui = { git = "https://github.com/Ajustor/unicornsUi", tag = "v0.2.0" }
 ```
+
+Once at startup (it sets the fonts, reading the system's from disk):
 
 ```rust
 let palettes = unicorns_ui::Palettes::family();
 unicorns_ui::install(&ctx, &palettes, egui::ThemePreference::System);
 ```
 
+An app with fonts of its own adds them to the kit's and installs both:
+
+```rust
+let mut fonts = unicorns_ui::fonts();
+// fonts.font_data.insert("mono".into(), …); fonts.families…
+unicorns_ui::install_with_fonts(&ctx, &palettes, egui::ThemePreference::System, fonts);
+```
+
+When the palettes or the theme change later, `install_visuals` alone (cheap,
+fonts untouched). It resets egui's spacing (`item_spacing`, `button_padding`,
+`interact_size`, scroll bars): set an app's own spacing after it.
+
 An app changes any color of a `Palette` before installing it, or derives a
-whole palette from three colors with `Palette::from_seed`.
+whole palette from three colors with `Palette::from_seed`. Every color the
+kit draws comes from the palette.
 
 Versions follow semver; while in 0.x, any visible or API change bumps the
 minor version.

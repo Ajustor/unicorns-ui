@@ -1,5 +1,6 @@
 //! The building blocks of panels: cards, switches, segmented choices,
-//! list rows, buttons, the search field, chips and pills. Colors from [`Palette::of`].
+//! list rows, buttons, the search field, chips and pills. Colors from
+//! [`Palette::of`].
 
 use egui::{Color32, CornerRadius, Margin, Response, RichText, Sense, Stroke, TextEdit, UiBuilder};
 use egui_phosphor::regular as icon;

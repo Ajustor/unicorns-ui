@@ -51,13 +51,21 @@ pub fn visuals(p: &Palette) -> Visuals {
 }
 
 /// The style of what is drawn on the chrome (the title bar's gradient,
-/// `night`): always dark, the chrome's text.
+/// `night`): always dark, the chrome's text, the colors of `p`.
+///
+/// The chrome being dark, a light `p` lends it the dark palette installed
+/// beside it; a light palette alone (an app without a dark one) has its
+/// surfaces taken from the chrome's and its accent lightened to be seen on
+/// it.
 pub fn chrome_style(ui: &mut egui::Ui, p: &Palette) {
+    let base = if p.dark {
+        *p
+    } else {
+        let dark = Palette::of_ctx(ui.ctx(), Theme::Dark);
+        if dark.dark { dark } else { on_the_chrome(p) }
+    };
     let v = ui.visuals_mut();
-    *v = visuals(&Palette {
-        dark: true,
-        ..Palette::family(Theme::Dark)
-    });
+    *v = visuals(&Palette { dark: true, ..base });
     v.override_text_color = Some(p.chrome_text);
     v.panel_fill = p.night;
     v.extreme_bg_color = p.night_deep;
@@ -67,9 +75,32 @@ pub fn chrome_style(ui: &mut egui::Ui, p: &Palette) {
     v.widgets.hovered.weak_bg_fill = p.night_hover;
     v.widgets.hovered.bg_fill = p.night_deep;
     v.widgets.hovered.bg_stroke = Stroke::new(HAIRLINE, p.field_border);
-    v.widgets.active.bg_stroke = Stroke::new(HAIRLINE, p.cyan);
-    v.selection.stroke = Stroke::new(HAIRLINE, p.cyan);
+    v.widgets.active.bg_stroke = Stroke::new(HAIRLINE, base.cyan);
+    v.selection.stroke = Stroke::new(HAIRLINE, base.cyan);
     v.widgets.noninteractive.fg_stroke = Stroke::new(HAIRLINE, p.chrome_text_weak);
+}
+
+/// A light palette's colors made for the dark chrome.
+fn on_the_chrome(p: &Palette) -> Palette {
+    use crate::color::readable_on;
+    Palette {
+        dark: true,
+        bg: p.night,
+        panel: p.night,
+        side: p.night,
+        hover: p.night_hover,
+        border: p.night_hover,
+        field: p.night_deep,
+        field_border: p.night_hover,
+        control: p.night_hover,
+        control_hover: p.night_hover,
+        text: p.chrome_text,
+        text_weak: p.chrome_text_weak,
+        accent: readable_on(p.accent, p.night, 3.0),
+        accent_text: readable_on(p.accent_text, p.night, 4.5),
+        cyan: readable_on(p.cyan, p.night, 3.0),
+        ..*p
+    }
 }
 
 /// egui's fonts with the system's UI font first, then Phosphor's icons. An
@@ -134,6 +165,115 @@ mod tests {
         assert_eq!(v.selection.stroke.color, p.accent);
         assert_eq!(v.widgets.inactive.corner_radius, CornerRadius::same(8));
         assert!(!visuals(&Palette::family(Theme::Light)).dark_mode);
+    }
+
+    /// Every palette color `p` could put in visuals, and the tints of the
+    /// accent `visuals` makes.
+    fn palette_colors(p: &Palette) -> Vec<Color32> {
+        let mut c = vec![
+            p.bg,
+            p.panel,
+            p.side,
+            p.hover,
+            p.border,
+            p.field,
+            p.field_border,
+            p.control,
+            p.control_hover,
+            p.night,
+            p.night_deep,
+            p.night_hover,
+            p.chrome_text,
+            p.chrome_text_weak,
+            p.text,
+            p.text_weak,
+            p.accent,
+            p.accent_text,
+            p.cyan,
+            p.error,
+            p.warning,
+            p.success,
+        ];
+        c.extend(p.gradient);
+        c.extend([0.35, 0.5, 0.6].map(|t| p.accent.gamma_multiply(t)));
+        c
+    }
+
+    #[test]
+    fn the_chrome_takes_the_given_palette_not_the_familys() {
+        let seeded = Palette::from_seed(
+            crate::color::rgb(0x272822),
+            crate::color::rgb(0xf8f8f2),
+            Color32::RED,
+        );
+        let mine = palette_colors(&seeded);
+        let family: Vec<Color32> = palette_colors(&Palette::family(Theme::Dark))
+            .into_iter()
+            .filter(|c| !mine.contains(c))
+            .collect();
+        let ctx = egui::Context::default();
+        let mut v = Visuals::default();
+        crate::test_util::frame(&ctx, vec![], |ui| {
+            chrome_style(ui, &seeded);
+            v = ui.visuals().clone();
+        });
+        assert!(v.dark_mode);
+        let w = &v.widgets;
+        let shown = [
+            ("selection fill", v.selection.bg_fill),
+            ("selection stroke", v.selection.stroke.color),
+            ("active fill", w.active.bg_fill),
+            ("active weak fill", w.active.weak_bg_fill),
+            ("active stroke", w.active.bg_stroke.color),
+            ("hovered stroke", w.hovered.bg_stroke.color),
+            ("noninteractive stroke", w.noninteractive.bg_stroke.color),
+            ("hyperlink", v.hyperlink_color),
+            ("window fill", v.window_fill),
+            ("window stroke", v.window_stroke.color),
+            ("faint fill", v.faint_bg_color),
+        ];
+        for (name, color) in shown {
+            assert!(
+                !family.contains(&color),
+                "{name}: {color:?} is the family's"
+            );
+        }
+        assert_eq!(v.hyperlink_color, Color32::RED);
+    }
+
+    #[test]
+    fn a_light_palette_alone_gets_a_dark_chrome_it_can_be_read_on() {
+        use crate::color::{contrast, rgb};
+        let light = Palette::from_seed(rgb(0xffffff), rgb(0x1e1e1e), rgb(0x0066b8));
+        let ctx = egui::Context::default();
+        Palettes::same(light).store(&ctx);
+        let mut v = Visuals::default();
+        crate::test_util::frame(&ctx, vec![], |ui| {
+            chrome_style(ui, &light);
+            v = ui.visuals().clone();
+        });
+        assert!(v.dark_mode);
+        assert!(contrast(v.hyperlink_color, light.night) >= 3.0);
+        assert!(contrast(v.selection.stroke.color, light.night) >= 3.0);
+        assert_eq!(v.extreme_bg_color, light.night_deep);
+    }
+
+    #[test]
+    fn the_familys_light_chrome_is_its_dark_one() {
+        let ctx = egui::Context::default();
+        let mut on_light = Visuals::default();
+        let mut on_dark = Visuals::default();
+        crate::test_util::frame(&ctx, vec![], |ui| {
+            ui.scope(|ui| {
+                chrome_style(ui, &Palette::family(Theme::Light));
+                on_light = ui.visuals().clone();
+            });
+            chrome_style(ui, &Palette::family(Theme::Dark));
+            on_dark = ui.visuals().clone();
+        });
+        assert_eq!(on_light.selection, on_dark.selection);
+        assert_eq!(on_light.widgets.active, on_dark.widgets.active);
+        assert_eq!(on_light.hyperlink_color, on_dark.hyperlink_color);
     }
 
     #[test]

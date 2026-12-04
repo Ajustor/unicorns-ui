@@ -168,26 +168,43 @@ pub fn list_heading(ui: &mut egui::Ui, text: &str) {
 pub fn primary_button(ui: &mut egui::Ui, text: impl Into<String>, enabled: bool) -> Response {
     let p = Palette::of(ui);
     let text = RichText::new(text.into()).color(p.chrome_text).strong();
-    ui.add_enabled(
+    let response = ui.add_enabled(
         enabled,
         egui::Button::new(text)
             .fill(p.gradient[1])
             .stroke(Stroke::NONE)
             .corner_radius(CornerRadius::same(8)),
-    )
+    );
+    focus_ring(ui, &response, 8);
+    response
 }
 
 /// A button in red: removes or clears something for good.
 pub fn danger_button(ui: &mut egui::Ui, text: impl Into<String>, enabled: bool) -> Response {
     let red = Palette::of(ui).error;
     let text = RichText::new(text.into()).color(red);
-    ui.add_enabled(
+    let response = ui.add_enabled(
         enabled,
         egui::Button::new(text)
             .fill(red.gamma_multiply(0.12))
             .stroke(Stroke::new(HAIRLINE, red.gamma_multiply(0.5)))
             .corner_radius(CornerRadius::same(8)),
-    )
+    );
+    focus_ring(ui, &response, 8);
+    response
+}
+
+/// A ring in the palette's cyan around `response`'s widget when it has
+/// the keyboard's focus.
+fn focus_ring(ui: &egui::Ui, response: &Response, radius: u8) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect.expand(1.0),
+            CornerRadius::same(radius.saturating_add(1)),
+            Stroke::new(2.0_f32, Palette::of(ui).cyan),
+            egui::StrokeKind::Outside,
+        );
+    }
 }
 
 /// An icon button without a frame, lit under the pointer. `glyph` is a
@@ -292,10 +309,24 @@ pub fn pill(ui: &mut egui::Ui, text: &str, fill: Color32) -> Response {
     response
 }
 
+/// The size of a switch.
+const SWITCH: egui::Vec2 = egui::vec2(36.0, 20.0);
+
 /// An on/off switch, drawn alone. Returns whether it was clicked.
 pub fn switch(ui: &mut egui::Ui, on: bool) -> Response {
-    const SWITCH: egui::Vec2 = egui::vec2(36.0, 20.0);
     let (rect, response) = ui.allocate_exact_size(SWITCH, Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), on, "")
+    });
+    paint_switch(ui, rect, &response, on);
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response
+}
+
+/// A switch in `rect`, `on` or off, ringed when `response` has the focus.
+fn paint_switch(ui: &egui::Ui, rect: egui::Rect, response: &Response, on: bool) {
     let how_on = ui.ctx().animate_bool(response.id, on);
     let p = Palette::of(ui);
     let fill = egui::lerp(
@@ -315,26 +346,47 @@ pub fn switch(ui: &mut egui::Ui, on: bool) -> Response {
         rect.center().y,
     );
     painter.circle_filled(knob, 7.0, p.chrome_text);
-    if response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect.expand(1.0),
+            CornerRadius::same(255),
+            Stroke::new(2.0_f32, p.cyan),
+            egui::StrokeKind::Outside,
+        );
     }
-    response
 }
 
-/// A setting on or off: its text, a switch at the right (the whole row
-/// toggles it). Returns whether it changed.
+/// A setting on or off: its text, a switch at the right. The whole row is
+/// one widget, a checkbox to screen readers: clicked, or Space or Enter
+/// with the focus, it toggles. Returns whether it changed.
 pub fn switch_row(ui: &mut egui::Ui, text: &str, tip: Option<&str>, on: &mut bool) -> bool {
-    let row = ui.horizontal(|ui| {
-        let label_width = ui.available_width() - 36.0 - ui.spacing().item_spacing.x;
-        let label = ui
-            .allocate_ui(egui::vec2(label_width, 0.0), |ui| {
-                ui.set_width(label_width);
-                ui.add(egui::Label::new(text).wrap().sense(Sense::click()))
-            })
-            .inner;
-        label | switch(ui, *on)
+    let gap = ui.spacing().item_spacing.x;
+    let width = ui.available_width();
+    let label_width = (width - SWITCH.x - gap).max(0.0);
+    let galley = egui::WidgetText::from(text).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Wrap),
+        label_width,
+        egui::TextStyle::Body,
+    );
+    let height = galley.size().y.max(SWITCH.y);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
+    let changed = response.clicked();
+    if changed {
+        *on = !*on;
+    }
+    let value = *on;
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), value, text)
     });
-    let response = row.inner;
+    let text_pos = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+    ui.painter()
+        .galley(text_pos, galley, ui.visuals().text_color());
+    let switch = egui::Rect::from_center_size(
+        egui::pos2(rect.right() - SWITCH.x / 2.0, rect.center().y),
+        SWITCH,
+    );
+    paint_switch(ui, switch, &response, value);
     let response = match tip {
         Some(tip) => response.on_hover_text(tip),
         None => response,
@@ -342,11 +394,7 @@ pub fn switch_row(ui: &mut egui::Ui, text: &str, tip: Option<&str>, on: &mut boo
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    if response.clicked() {
-        *on = !*on;
-        return true;
-    }
-    false
+    changed
 }
 
 /// Options side by side in one rounded bar, the chosen one in violet.
@@ -356,34 +404,78 @@ pub fn segmented(ui: &mut egui::Ui, options: &[(&str, &str)], chosen: usize) -> 
         return None;
     }
     let mut picked = None;
+    let labels: Vec<String> = options
+        .iter()
+        .map(|(glyph, text)| {
+            if text.is_empty() {
+                (*glyph).to_owned()
+            } else {
+                format!("{glyph} {text}")
+            }
+        })
+        .collect();
     egui::Frame::NONE
         .fill(ui.visuals().extreme_bg_color)
         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(3))
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 3.0;
-            let width =
-                (ui.available_width() - 3.0 * (options.len() - 1) as f32) / options.len() as f32;
-            ui.horizontal(|ui| {
-                for (i, (glyph, text)) in options.iter().enumerate() {
-                    let label = if text.is_empty() {
-                        (*glyph).to_owned()
-                    } else {
-                        format!("{glyph} {text}")
-                    };
-                    if segment(ui, width, &label, i == chosen).clicked() && i != chosen {
-                        picked = Some(i);
-                    }
+            const GAP: f32 = 3.0;
+            ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
+            let available = ui.available_width();
+            // Every segment as wide as the widest label needs.
+            let widest = labels
+                .iter()
+                .map(|l| {
+                    ui.painter()
+                        .layout_no_wrap(l.clone(), SEGMENT_FONT, Color32::PLACEHOLDER)
+                        .size()
+                        .x
+                })
+                .fold(0.0, f32::max);
+            let min = widest + 2.0 * SEGMENT_PADDING;
+            let columns = segment_columns(available, min, GAP, labels.len());
+            let width = (available - GAP * (columns - 1) as f32) / columns as f32;
+            ui.vertical(|ui| {
+                for (row, chunk) in labels.chunks(columns).enumerate() {
+                    ui.horizontal(|ui| {
+                        for (j, label) in chunk.iter().enumerate() {
+                            let i = row * columns + j;
+                            if segment(ui, width, label, i == chosen).clicked() && i != chosen {
+                                picked = Some(i);
+                            }
+                        }
+                    });
                 }
             });
         });
     picked
 }
 
-/// One option of a segmented bar.
+/// The font of a segment's label.
+const SEGMENT_FONT: egui::FontId = egui::FontId::proportional(13.5);
+/// Room left and right of a segment's label.
+const SEGMENT_PADDING: f32 = 8.0;
+
+/// How many segments of at least `min` fit side by side in `available`,
+/// `gap` apart: at least one, at most `count`.
+fn segment_columns(available: f32, min: f32, gap: f32, count: usize) -> usize {
+    let fit = ((available + gap) / (min + gap)).floor();
+    (fit.max(1.0) as usize).min(count.max(1))
+}
+
+/// One option of a segmented bar: its label on one line, cut with an
+/// ellipsis if the segment is narrower.
 fn segment(ui: &mut egui::Ui, width: f32, label: &str, selected: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 28.0), Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            ui.is_enabled(),
+            selected,
+            label,
+        )
+    });
     let p = Palette::of(ui);
     let fill = if selected {
         p.gradient[1]
@@ -398,14 +490,13 @@ fn segment(ui: &mut egui::Ui, width: f32, label: &str, selected: bool) -> Respon
     } else {
         ui.visuals().text_color()
     };
-    let galley = ui.painter().layout(
-        label.to_owned(),
-        egui::FontId::proportional(13.5),
-        color,
-        width - 8.0,
-    );
+    let mut job = egui::text::LayoutJob::simple_singleline(label.to_owned(), SEGMENT_FONT, color);
+    job.wrap =
+        egui::text::TextWrapping::truncate_at_width((width - 2.0 * SEGMENT_PADDING).max(0.0));
+    let galley = ui.fonts(|f| f.layout_job(job));
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, color);
+    focus_ring(ui, &response, 8);
     if response.hovered() && !selected {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -738,5 +829,148 @@ mod tests {
                 Palette::family(egui::Theme::Dark).accent_text
             );
         });
+    }
+
+    use crate::test_util::{key, output, rect_strokes};
+    use egui::Key;
+
+    /// A context with the family's dark palette installed.
+    fn installed() -> egui::Context {
+        let ctx = egui::Context::default();
+        crate::install(
+            &ctx,
+            &crate::Palettes::family(),
+            egui::ThemePreference::Dark,
+        );
+        ctx
+    }
+
+    fn shapes_of(out: egui::FullOutput) -> Vec<egui::Shape> {
+        out.shapes.into_iter().map(|s| s.shape).collect()
+    }
+
+    #[test]
+    fn a_switch_row_is_one_tab_stop_toggled_by_space() {
+        let ctx = installed();
+        let (mut a, mut b) = (false, false);
+        let mut run = |events| {
+            output(&ctx, events, |ui| {
+                switch_row(ui, "First", None, &mut a);
+                switch_row(ui, "Second", None, &mut b);
+            })
+        };
+        run(vec![]);
+        run(vec![key(Key::Tab)]);
+        run(vec![key(Key::Space)]);
+        run(vec![key(Key::Tab)]);
+        run(vec![key(Key::Enter)]);
+        assert!(a, "the first row was not toggled");
+        assert!(b, "the second Tab did not reach the second row");
+    }
+
+    #[test]
+    fn a_focused_switch_row_shows_it_and_says_it_is_a_checkbox() {
+        let ctx = installed();
+        let mut on = true;
+        let mut run = |events| {
+            output(&ctx, events, |ui| {
+                switch_row(ui, "Wrap lines", None, &mut on);
+            })
+        };
+        run(vec![]);
+        let unfocused = shapes_of(run(vec![]));
+        let focused = run(vec![key(Key::Tab)]);
+        let info = focused
+            .platform_output
+            .events
+            .iter()
+            .find_map(|e| match e {
+                egui::output::OutputEvent::FocusGained(info) => Some(info.clone()),
+                _ => None,
+            })
+            .expect("the row gained focus");
+        assert_eq!(info.typ, egui::WidgetType::Checkbox);
+        assert_eq!(info.selected, Some(true));
+        assert_eq!(info.label.as_deref(), Some("Wrap lines"));
+        let cyan = Palette::family(egui::Theme::Dark).cyan;
+        let shapes = shapes_of(run(vec![]));
+        assert!(rect_strokes(&shapes).contains(&cyan), "no focus ring");
+        assert!(!rect_strokes(&unfocused).contains(&cyan));
+    }
+
+    #[test]
+    fn focused_buttons_show_a_ring() {
+        type Draw = fn(&mut egui::Ui, &str, bool) -> Response;
+        let draws: [Draw; 2] = [
+            |ui, t, e| primary_button(ui, t, e),
+            |ui, t, e| danger_button(ui, t, e),
+        ];
+        let cyan = Palette::family(egui::Theme::Dark).cyan;
+        for draw in draws {
+            let ctx = installed();
+            let run = |events| {
+                shapes_of(output(&ctx, events, |ui| {
+                    draw(ui, "OK", true);
+                }))
+            };
+            let unfocused = run(vec![]);
+            assert!(!rect_strokes(&unfocused).contains(&cyan));
+            run(vec![key(Key::Tab)]);
+            let focused = run(vec![]);
+            assert!(rect_strokes(&focused).contains(&cyan), "no focus ring");
+        }
+    }
+
+    /// Draw `options` as a segmented bar; the rect it took.
+    fn segmented_bar_rect(ui: &mut egui::Ui, options: &[(&str, &str)]) -> egui::Rect {
+        let top = ui.cursor().min;
+        segmented(ui, options, 0);
+        egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.cursor().top()))
+    }
+
+    #[test]
+    fn narrow_segmented_choices_wrap_instead_of_overlapping() {
+        let ctx = installed();
+        let options = [
+            (icon::SUN, "Light"),
+            (icon::MOON, "Dark"),
+            (icon::DESKTOP, "System"),
+            (icon::PALETTE, "Unicorns"),
+            (icon::DROP, "Ocean"),
+            (icon::TREE, "Forest"),
+        ];
+        let mut bar = egui::Rect::NOTHING;
+        let shapes = shapes_of(output(&ctx, vec![], |ui| {
+            let room = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(220.0, 300.0));
+            ui.scope_builder(UiBuilder::new().max_rect(room), |ui| {
+                bar = segmented_bar_rect(ui, &options);
+            });
+        }));
+        let labels: Vec<egui::Rect> = shapes
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Text(t) if !t.galley.text().is_empty() => {
+                    Some(t.galley.rect.translate(t.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(labels.len(), options.len(), "{labels:?}");
+        for (i, a) in labels.iter().enumerate() {
+            assert!(a.height() <= 28.0, "{a:?} taller than a segment");
+            assert!(
+                a.left() >= bar.left() && a.right() <= bar.right() + 0.5,
+                "{a:?} out of {bar:?}"
+            );
+            for b in &labels[i + 1..] {
+                assert!(!a.intersects(*b), "{a:?} overlaps {b:?}");
+            }
+        }
+        let rows = {
+            let mut tops: Vec<i32> = labels.iter().map(|r| r.center().y as i32).collect();
+            tops.dedup();
+            tops.len()
+        };
+        assert!(rows > 1, "six options in 220pt on one row");
     }
 }

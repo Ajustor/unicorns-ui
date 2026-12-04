@@ -120,7 +120,10 @@ fn on_the_chrome(p: &Palette) -> Palette {
 }
 
 /// egui's fonts with the system's UI font first, then Phosphor's icons. An
-/// app adds its own (a monospace font…) to what this returns.
+/// app adds its own (a monospace font…) to what this returns and gives it
+/// to [`install_with_fonts`].
+///
+/// Reads the system's font from disk: call it once, not every frame.
 pub fn fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     match crate::system_font::load() {
@@ -142,16 +145,35 @@ pub fn fonts() -> FontDefinitions {
     fonts
 }
 
-/// Install the look: fonts, both themes' visuals, the theme preference,
-/// spacing and scroll bars, and the palettes for [`Palette::of`]. Call once
-/// at startup, and again when the palettes change (no need to call
-/// `set_fonts` again then: use [`install_visuals`]).
+/// Install the look, once at startup: the kit's [`fonts`], then
+/// [`install_visuals`].
+///
+/// It replaces the context's fonts and reads the system's font from disk:
+/// an app with fonts of its own uses [`install_with_fonts`]; when the
+/// palettes or the theme change later, call [`install_visuals`] alone.
 pub fn install(ctx: &egui::Context, palettes: &Palettes, theme: ThemePreference) {
-    ctx.set_fonts(fonts());
+    install_with_fonts(ctx, palettes, theme, fonts());
+}
+
+/// [`install`] with the app's fonts: usually [`fonts`] with the app's own
+/// added. Once at startup too.
+pub fn install_with_fonts(
+    ctx: &egui::Context,
+    palettes: &Palettes,
+    theme: ThemePreference,
+    fonts: FontDefinitions,
+) {
+    ctx.set_fonts(fonts);
     install_visuals(ctx, palettes, theme);
 }
 
-/// Everything [`install`] does but the fonts.
+/// Both themes' visuals, the theme preference, spacing and scroll bars,
+/// and the palettes for [`Palette::of`]. Cheap, and never touches the
+/// fonts: call it again whenever the palettes or the theme change.
+///
+/// It resets the spacing of every style: `item_spacing`, `button_padding`,
+/// `interact_size.y` and the scroll bars' widths. An app with its own
+/// spacing sets it after this call.
 pub fn install_visuals(ctx: &egui::Context, palettes: &Palettes, theme: ThemePreference) {
     ctx.set_visuals_of(Theme::Dark, visuals(&palettes.dark));
     ctx.set_visuals_of(Theme::Light, visuals(&palettes.light));
@@ -329,6 +351,54 @@ mod tests {
         assert_eq!(Palette::of_ctx(&ctx, Theme::Dark).panel, Color32::RED);
         ctx.set_theme(ThemePreference::Light);
         assert_eq!(ctx.style().visuals.panel_fill, ps.light.panel);
+    }
+
+    /// Whether `ctx`'s fonts, after a frame, have the font `name`.
+    fn has_font(ctx: &egui::Context, name: &str) -> bool {
+        crate::test_util::frame(ctx, vec![], |_| {});
+        ctx.fonts(|f| f.lock().fonts.definitions().font_data.contains_key(name))
+    }
+
+    /// The kit's fonts with one of the app's, `mine`.
+    fn fonts_with_mine() -> FontDefinitions {
+        let mut f = fonts();
+        let icons = f
+            .font_data
+            .iter()
+            .find(|(k, _)| k.contains("phosphor"))
+            .map(|(_, v)| v.clone())
+            .expect("the icons");
+        f.font_data.insert("mine".into(), icons);
+        f.families
+            .entry(FontFamily::Monospace)
+            .or_default()
+            .push("mine".into());
+        f
+    }
+
+    #[test]
+    fn install_with_fonts_keeps_the_apps_fonts() {
+        let ctx = egui::Context::default();
+        install_with_fonts(
+            &ctx,
+            &Palettes::family(),
+            ThemePreference::Dark,
+            fonts_with_mine(),
+        );
+        assert!(has_font(&ctx, "mine"));
+        assert!(Palette::of_ctx(&ctx, Theme::Dark) == Palette::family(Theme::Dark));
+    }
+
+    #[test]
+    fn install_visuals_leaves_the_fonts_alone() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(fonts_with_mine());
+        assert!(has_font(&ctx, "mine"));
+        let mut ps = Palettes::family();
+        ps.dark.panel = Color32::RED;
+        install_visuals(&ctx, &ps, ThemePreference::Dark);
+        assert!(has_font(&ctx, "mine"));
+        assert_eq!(ctx.style().visuals.panel_fill, Color32::RED);
     }
 
     #[test]

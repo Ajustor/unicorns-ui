@@ -3,9 +3,11 @@
 //! the frameless window, the gradient title bar, the tab strip and the
 //! widgets of panels.
 //!
-//! An app calls [`install`] once with its [`Palettes`], then draws with the
-//! components; every color comes from the [`Palette`], whose fields an app
-//! may change before installing it.
+//! An app calls [`install`] (or [`install_with_fonts`], to add its own
+//! fonts to [`fonts`]) once at startup with its [`Palettes`], then
+//! [`install_visuals`] whenever they change, and draws with the components;
+//! every color comes from the [`Palette`], whose fields an app may change
+//! before installing it.
 
 pub mod color;
 pub mod kit;
@@ -19,7 +21,7 @@ pub mod title_bar;
 pub mod window;
 
 pub use palette::{Palette, Palettes};
-pub use style::{chrome_style, fonts, install, install_visuals, visuals};
+pub use style::{chrome_style, fonts, install, install_visuals, install_with_fonts, visuals};
 pub use tabs::{TabEvent, TabStrip, TabStripOutput, TabView};
 pub use title_bar::{TitleBar, WindowLabels};
 

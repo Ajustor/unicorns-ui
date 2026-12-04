@@ -167,7 +167,8 @@ impl Palette {
             // kept readable on it.
             close_hover: darken_until(family.close_hover, CHROME_TEXT, 4.5),
             text: fg,
-            text_weak: mix(fg, bg, 0.40),
+            // Faded toward the background, but still read on panels.
+            text_weak: readable_on(mix(fg, bg, 0.40), panel, 3.0),
             accent,
             accent_text: readable_on(accent, panel, 4.5),
             // The second accent: the accent itself, readable on panels as
@@ -355,6 +356,21 @@ mod tests {
                 assert!(contrast(p.chrome_text, stop) >= 4.5, "{bg:?} gradient");
             }
             assert!(contrast(p.chrome_text, p.night) >= 4.5, "{bg:?} night");
+        }
+    }
+
+    #[test]
+    fn seeded_presets_are_readable() {
+        // Monokai, Solarized dark, a light one: (bg, fg, accent).
+        let presets = [
+            (rgb(0x272822), rgb(0xf8f8f2), rgb(0xa6e22e)),
+            (rgb(0x002b36), rgb(0x839496), rgb(0x268bd2)),
+            (rgb(0xffffff), rgb(0x1e1e1e), rgb(0x0066b8)),
+        ];
+        for (bg, fg, accent) in presets {
+            let p = Palette::from_seed(bg, fg, accent);
+            assert!(contrast(p.text_weak, p.panel) >= 3.0, "{bg:?} text_weak");
+            check_readable(&p);
         }
     }
 

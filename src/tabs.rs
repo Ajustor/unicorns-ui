@@ -172,6 +172,9 @@ impl TabStrip {
                 .id_salt((self.id, tab.key))
                 .sense(Sense::click_and_drag()),
             |ui| {
+                // Over the whole tab, padding included: the tab's own
+                // response, on its rect of the last frame.
+                let hovered = ui.response().contains_pointer();
                 let fill = if tab.active {
                     active_fill
                 } else {
@@ -203,7 +206,6 @@ impl TabStrip {
                                     .selectable(false)
                                     .truncate(),
                             );
-                            let hovered = ui.rect_contains_pointer(ui.max_rect());
                             let glyph = if tab.modified && !hovered {
                                 "●"
                             } else {
@@ -435,5 +437,112 @@ mod tests {
             )
             .expect("the label is drawn");
         assert!(fill < label, "fill at {fill}, label at {label}");
+    }
+
+    /// The texts painted in one frame of the strip, the pointer at `at`.
+    fn texts_with_pointer_at(
+        ctx: &egui::Context,
+        strip: &TabStrip,
+        tabs: &[(u64, String)],
+        at: egui::Pos2,
+    ) -> Vec<String> {
+        let input = egui::RawInput {
+            screen_rect: Some(crate::test_util::SCREEN),
+            events: vec![crate::test_util::moved(at)],
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                run(ui, strip, tabs, 0);
+            });
+        })
+        .shapes
+        .into_iter()
+        .filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect()
+    }
+
+    #[test]
+    fn an_unsaved_tab_shows_the_dot_until_the_pointer_is_over_it() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip::new(Id::new("d"));
+        let tabs = views(3);
+        let mut layout = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));
+        let away = texts_with_pointer_at(&ctx, &strip, &tabs, egui::pos2(400.0, 500.0));
+        assert!(away.iter().any(|t| t == "●"), "{away:?}");
+        // On the left padding of the unsaved tab: still over the tab.
+        let rect = layout.tab_rects[1];
+        let edge = egui::pos2(rect.left() + 4.0, rect.center().y);
+        let over = texts_with_pointer_at(&ctx, &strip, &tabs, edge);
+        assert!(!over.iter().any(|t| t == "●"), "{over:?}");
+        assert_eq!(over.iter().filter(|t| *t == icon::X).count(), 3, "{over:?}");
+    }
+
+    /// Press at `from`, move to `to` in steps, release there; every event
+    /// of the strip over those frames.
+    fn drag_between(
+        ctx: &egui::Context,
+        strip: &TabStrip,
+        tabs: &[(u64, String)],
+        from: egui::Pos2,
+        to: egui::Pos2,
+    ) -> Vec<TabEvent> {
+        use crate::test_util::{button, moved};
+        let mut events = Vec::new();
+        let step = |input: Vec<egui::Event>, events: &mut Vec<TabEvent>| {
+            frame(ctx, input, |ui| {
+                events.extend(run(ui, strip, tabs, 0).events)
+            });
+        };
+        step(
+            vec![moved(from), button(from, PointerButton::Primary, true)],
+            &mut events,
+        );
+        for i in 1..=5 {
+            step(vec![moved(from.lerp(to, i as f32 / 5.0))], &mut events);
+        }
+        step(vec![button(to, PointerButton::Primary, false)], &mut events);
+        events
+    }
+
+    #[test]
+    fn dragging_a_tab_past_another_moves_it() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip::new(Id::new("m"));
+        let tabs = views(3);
+        let mut layout = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));
+        let r = &layout.tab_rects;
+        let from = r[0].left_center() + egui::vec2(20.0, 0.0);
+        let to = r[2].center() + egui::vec2(10.0, 0.0);
+        let events = drag_between(&ctx, &strip, &tabs, from, to);
+        assert!(
+            events.contains(&TabEvent::Move { from: 0, to: 2 }),
+            "{events:?}"
+        );
+        assert!(!events.contains(&TabEvent::Activate(0)), "{events:?}");
+    }
+
+    #[test]
+    fn dragging_a_tab_over_its_own_slot_does_not_move_it() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip::new(Id::new("n"));
+        let tabs = views(3);
+        let mut layout = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));
+        let r = &layout.tab_rects;
+        let from = r[1].left_center() + egui::vec2(20.0, 0.0);
+        // Past its own middle, short of the next tab's.
+        let to = r[1].center() + egui::vec2(10.0, 0.0);
+        assert!(to.x - from.x > 6.0, "a drag, not a click");
+        let events = drag_between(&ctx, &strip, &tabs, from, to);
+        assert!(
+            !events.iter().any(|e| matches!(e, TabEvent::Move { .. })),
+            "{events:?}"
+        );
     }
 }

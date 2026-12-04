@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.1] - 2026-12-04
+
+### Fixed
+
+- `resize_edges` takes the press away from what is under the window's
+  edges: they are sensed in a layer over the app's, so a press there no
+  longer clicks the window's buttons or drags a scroll bar at the same
+  time (a click on Close could resize the window instead). The top
+  corners are as thin as the top edge (4pt), so they no longer cover the
+  Close button; the bottom corners grab 8pt (12pt before). A maximized or
+  full-screen window still has no edges.
+- `switch_row` is one Tab stop (its text no longer takes the focus),
+  toggled by Space or Enter, shows the focus with a ring on its switch,
+  and is a checkbox with its state to screen readers.
+- `primary_button`, `danger_button` and segments show the focus with a
+  ring in the palette's cyan (dialogs focus their confirm button).
+- `segmented` segments are as wide as the widest label needs: when they
+  don't all fit side by side, they wrap onto several rows; a label wider
+  than the whole bar is cut with an ellipsis, on one line.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

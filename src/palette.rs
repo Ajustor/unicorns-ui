@@ -4,7 +4,7 @@
 
 use egui::{Color32, Theme};
 
-use crate::color::{contrast, mix, rgb};
+use crate::color::{mix, rgb};
 
 /// Text on the chrome (the title bar's gradient, `night`).
 pub const CHROME_TEXT: Color32 = rgb(0xe9e4ff);
@@ -122,6 +122,67 @@ impl Palette {
         }
     }
 
+    /// A palette from three seed colors: the background, the text and the
+    /// accent. Surfaces are mixed from the background (lighter or darker as
+    /// it is dark or light); the chrome stays dark, its gradient the accent
+    /// darkened until the chrome's text reads on it.
+    pub fn from_seed(bg: Color32, fg: Color32, accent: Color32) -> Self {
+        use crate::color::{darken_until, perceived, readable_on};
+        let dark = perceived(bg) < 0.5;
+        let (toward, away) = if dark {
+            (Color32::WHITE, Color32::BLACK)
+        } else {
+            (Color32::BLACK, Color32::WHITE)
+        };
+        let panel = mix(bg, away, 0.12);
+        let gradient = [0.55, 0.30, 0.45]
+            .map(|t| darken_until(mix(accent, Color32::BLACK, t), CHROME_TEXT, 4.5));
+        let night = darken_until(mix(gradient[0], Color32::BLACK, 0.35), CHROME_TEXT, 4.5);
+        let family = Self::family(if dark { Theme::Dark } else { Theme::Light });
+        Self {
+            dark,
+            bg,
+            panel,
+            side: mix(bg, away, 0.20),
+            hover: mix(bg, toward, 0.08),
+            border: mix(bg, toward, 0.14),
+            field: mix(bg, away, 0.30),
+            field_border: mix(bg, toward, 0.22),
+            control: mix(bg, toward, 0.12),
+            control_hover: mix(bg, toward, 0.18),
+            gradient,
+            night,
+            night_deep: mix(night, Color32::BLACK, 0.35),
+            night_hover: mix(night, Color32::WHITE, 0.12),
+            chrome_text: CHROME_TEXT,
+            chrome_text_weak: CHROME_TEXT_WEAK,
+            text: fg,
+            text_weak: mix(fg, bg, 0.40),
+            accent,
+            accent_text: readable_on(accent, panel, 4.5),
+            cyan: family.cyan,
+            error: family.error,
+            warning: family.warning,
+            success: family.success,
+        }
+    }
+
+    /// The palette installed for `theme` (the family's if none was).
+    pub fn of_ctx(ctx: &egui::Context, theme: Theme) -> Self {
+        ctx.data(|d| d.get_temp::<Palettes>(palettes_id()))
+            .map_or_else(|| Self::family(theme), |ps| *ps.get(theme))
+    }
+
+    /// The palette of the theme `ui` is drawn with.
+    pub fn of(ui: &egui::Ui) -> Self {
+        let theme = if ui.visuals().dark_mode {
+            Theme::Dark
+        } else {
+            Theme::Light
+        };
+        Self::of_ctx(ui.ctx(), theme)
+    }
+
     /// Every field black: only a base for struct update syntax, every
     /// field being set by the caller.
     const fn placeholder() -> Self {
@@ -180,6 +241,11 @@ impl Palettes {
         }
     }
 
+    /// Keep them in `ctx`'s data, for [`Palette::of`].
+    pub fn store(&self, ctx: &egui::Context) {
+        ctx.data_mut(|d| d.insert_temp(palettes_id(), *self));
+    }
+
     pub fn get(&self, theme: Theme) -> &Palette {
         match theme {
             Theme::Dark => &self.dark,
@@ -188,9 +254,14 @@ impl Palettes {
     }
 }
 
+fn palettes_id() -> egui::Id {
+    egui::Id::new("unicorns-ui palettes")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::color::contrast;
 
     fn check_readable(p: &Palette) {
         let pairs = [
@@ -244,5 +315,65 @@ mod tests {
         assert_eq!(ps.get(Theme::Light).panel, ps.light.panel);
         let one = Palettes::same(Palette::family(Theme::Dark));
         assert_eq!(one.light.panel, one.dark.panel);
+    }
+
+    /// Coding Unicorns' presets: (bg, fg, accent).
+    const PRESETS: [([u8; 3], [u8; 3], [u8; 3]); 5] = [
+        ([30, 30, 30], [212, 212, 212], [0, 122, 204]),
+        ([39, 40, 34], [248, 248, 242], [166, 226, 46]),
+        ([0, 43, 54], [131, 148, 150], [38, 139, 210]),
+        ([40, 44, 52], [171, 178, 191], [97, 175, 239]),
+        ([246, 246, 246], [40, 40, 40], [0, 103, 184]),
+    ];
+
+    fn c([r, g, b]: [u8; 3]) -> Color32 {
+        Color32::from_rgb(r, g, b)
+    }
+
+    #[test]
+    fn seeds_give_readable_derived_colors() {
+        for (bg, fg, accent) in PRESETS {
+            let p = Palette::from_seed(c(bg), c(fg), c(accent));
+            assert_eq!(p.bg, c(bg));
+            assert_eq!(p.text, c(fg));
+            assert_eq!(p.accent, c(accent));
+            assert!(contrast(p.accent_text, p.panel) >= 4.5, "{bg:?}");
+            for stop in p.gradient {
+                assert!(contrast(p.chrome_text, stop) >= 4.5, "{bg:?} gradient");
+            }
+            assert!(contrast(p.chrome_text, p.night) >= 4.5, "{bg:?} night");
+        }
+    }
+
+    #[test]
+    fn a_light_seed_gives_a_light_palette() {
+        let p = Palette::from_seed(c([246, 246, 246]), c([40, 40, 40]), c([0, 103, 184]));
+        assert!(!p.dark);
+        let d = Palette::from_seed(c([30, 30, 30]), c([212, 212, 212]), c([0, 122, 204]));
+        assert!(d.dark);
+    }
+
+    #[test]
+    fn the_gradient_keeps_the_accent_hue() {
+        // Green accent (Monokai): green stays the strongest channel.
+        let p = Palette::from_seed(c([39, 40, 34]), c([248, 248, 242]), c([166, 226, 46]));
+        for stop in p.gradient {
+            assert!(stop.g() >= stop.r() && stop.g() >= stop.b(), "{stop:?}");
+        }
+    }
+
+    #[test]
+    fn of_reads_back_the_installed_palette() {
+        let ctx = egui::Context::default();
+        let mut mine = Palette::family(Theme::Dark);
+        mine.accent = Color32::RED;
+        Palettes::same(mine).store(&ctx);
+        assert_eq!(Palette::of_ctx(&ctx, Theme::Dark).accent, Color32::RED);
+        // Nothing stored: the family's.
+        let other = egui::Context::default();
+        assert_eq!(
+            Palette::of_ctx(&other, Theme::Light),
+            Palette::family(Theme::Light)
+        );
     }
 }

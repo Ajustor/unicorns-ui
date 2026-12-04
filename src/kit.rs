@@ -1,5 +1,5 @@
 //! The building blocks of panels: cards, switches, segmented choices,
-//! list rows, buttons, the search field. Colors from [`Palette::of`].
+//! list rows, buttons, the search field, chips and pills. Colors from [`Palette::of`].
 
 use egui::{Color32, CornerRadius, Margin, Response, RichText, Sense, Stroke, TextEdit, UiBuilder};
 use egui_phosphor::regular as icon;
@@ -265,6 +265,29 @@ pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) -> Response {
         .rect_filled(rect, CornerRadius::same(255), color.gamma_multiply(0.16));
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, color);
+    response
+}
+
+/// A small rounded label filled with `fill` (a palette color: the accent,
+/// `success`…), its text whichever of the palette's reads best on it,
+/// made readable (4.5:1) if none does: a count, a status.
+pub fn pill(ui: &mut egui::Ui, text: &str, fill: Color32) -> Response {
+    use crate::color::{contrast, readable_on};
+    let p = Palette::of(ui);
+    let best = [p.text, p.bg, p.chrome_text]
+        .into_iter()
+        .max_by(|a, b| contrast(*a, fill).total_cmp(&contrast(*b, fill)))
+        .unwrap_or(p.text);
+    let ink = readable_on(best, fill, 4.5);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), egui::FontId::proportional(11.5), ink);
+    let size = galley.size() + egui::vec2(14.0, 6.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(255), fill);
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, ink);
     response
 }
 
@@ -639,6 +662,48 @@ mod tests {
     }
 
     #[test]
+    fn a_pill_is_filled_and_its_text_reads_on_it() {
+        use crate::color::contrast;
+        for p in [
+            seeded(),
+            Palette::family(egui::Theme::Dark),
+            Palette::family(egui::Theme::Light),
+        ] {
+            let ctx = egui::Context::default();
+            let theme = if p.dark {
+                egui::ThemePreference::Dark
+            } else {
+                egui::ThemePreference::Light
+            };
+            crate::install_visuals(&ctx, &crate::Palettes::same(p), theme);
+            for fill in [
+                p.accent,
+                p.gradient[1],
+                p.success,
+                p.warning,
+                p.error,
+                p.control,
+                Color32::YELLOW,
+            ] {
+                let shapes = crate::test_util::shapes(&ctx, vec![], |ui| {
+                    pill(ui, "3 new", fill);
+                });
+                assert!(crate::test_util::rect_fills(&shapes).contains(&fill));
+                let ink = shapes
+                    .iter()
+                    .find_map(|s| match s {
+                        egui::Shape::Text(t) if t.galley.text() == "3 new" => {
+                            Some(t.fallback_color)
+                        }
+                        _ => None,
+                    })
+                    .expect("the text");
+                assert!(contrast(ink, fill) >= 4.5, "{ink:?} on {fill:?}");
+            }
+        }
+    }
+
+    #[test]
     fn every_widget_draws_with_the_installed_palette() {
         let ctx = egui::Context::default();
         crate::install(
@@ -656,6 +721,7 @@ mod tests {
                 danger_button(ui, "Delete", true);
                 search_field(ui, &mut text, "Search");
                 chip(ui, "chip", Color32::RED);
+                pill(ui, "pill", Palette::of(ui).accent);
                 list_row(ui, |ui| {
                     ui.label("row");
                 });

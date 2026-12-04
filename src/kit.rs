@@ -281,13 +281,8 @@ pub fn switch(ui: &mut egui::Ui, on: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(SWITCH, Sense::click());
     let how_on = ui.ctx().animate_bool(response.id, on);
     let p = Palette::of(ui);
-    let off_fill = if p.dark {
-        p.field_border
-    } else {
-        Color32::from_rgb(0xcf, 0xc6, 0xea)
-    };
     let fill = egui::lerp(
-        egui::Rgba::from(off_fill)..=egui::Rgba::from(p.gradient[1]),
+        egui::Rgba::from(p.field_border)..=egui::Rgba::from(p.gradient[1]),
         how_on,
     );
     let painter = ui.painter();

@@ -185,7 +185,7 @@ pub fn primary_button(ui: &mut egui::Ui, text: impl Into<String>, enabled: bool)
 
 /// A button in red: removes or clears something for good.
 pub fn danger_button(ui: &mut egui::Ui, text: impl Into<String>, enabled: bool) -> Response {
-    let red = ui.visuals().error_fg_color;
+    let red = Palette::of(ui).error;
     let text = RichText::new(text.into()).color(red);
     ui.add_enabled(
         enabled,
@@ -450,6 +450,79 @@ pub fn hover_fill(
 mod tests {
     use super::*;
     use crate::test_util::frame;
+
+    /// The texts painted in one frame of `body`, with their color, the
+    /// palettes `ps` stored, with their visuals or egui's.
+    fn painted_texts(
+        ps: &crate::Palettes,
+        with_visuals: bool,
+        mut body: impl FnMut(&mut egui::Ui),
+    ) -> Vec<(String, Color32)> {
+        let ctx = egui::Context::default();
+        if with_visuals {
+            crate::install_visuals(&ctx, ps, egui::ThemePreference::Dark);
+        } else {
+            ctx.set_theme(egui::ThemePreference::Dark);
+            ps.store(&ctx);
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(crate::test_util::SCREEN),
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| body(ui));
+        })
+        .shapes
+        .into_iter()
+        .filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => {
+                let section = t.galley.job.sections.first().map(|s| s.format.color);
+                let color = t
+                    .override_text_color
+                    .or(section.filter(|c| *c != Color32::PLACEHOLDER))
+                    .unwrap_or(t.fallback_color);
+                Some((t.galley.text().to_owned(), color))
+            }
+            _ => None,
+        })
+        .collect()
+    }
+
+    fn seeded() -> Palette {
+        use crate::color::rgb;
+        Palette::from_seed(rgb(0x272822), rgb(0xf8f8f2), rgb(0xa6e22e))
+    }
+
+    fn color_of(texts: &[(String, Color32)], text: &str) -> Color32 {
+        texts
+            .iter()
+            .find(|(t, _)| t == text)
+            .unwrap_or_else(|| panic!("{text} not in {texts:?}"))
+            .1
+    }
+
+    #[test]
+    fn the_danger_button_takes_the_palettes_error() {
+        let p = seeded();
+        let texts = painted_texts(&crate::Palettes::same(p), false, |ui| {
+            danger_button(ui, "Delete", true);
+        });
+        assert_eq!(color_of(&texts, "Delete"), p.error);
+    }
+
+    #[test]
+    fn weak_texts_fade_the_palettes_text_toward_its_panel() {
+        let p = seeded();
+        let texts = painted_texts(&crate::Palettes::same(p), true, |ui| {
+            list_heading(ui, "heading");
+            empty_state(ui, icon::TRAY, "Nothing here");
+            card_title(ui, icon::GEAR, "Title", Some("hint"));
+        });
+        let weak = egui::ecolor::tint_color_towards(p.text, p.panel);
+        assert_eq!(color_of(&texts, "HEADING"), weak);
+        assert_eq!(color_of(&texts, "Nothing here"), weak);
+        assert_eq!(color_of(&texts, "hint"), weak);
+    }
 
     #[test]
     fn every_widget_draws_with_the_installed_palette() {

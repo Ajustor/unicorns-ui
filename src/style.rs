@@ -23,6 +23,9 @@ pub fn visuals(p: &Palette) -> Visuals {
     v.window_stroke = Stroke::new(HAIRLINE, p.border);
     v.override_text_color = Some(p.text);
     v.hyperlink_color = p.accent;
+    v.error_fg_color = p.error;
+    v.warn_fg_color = p.warning;
+    v.code_bg_color = p.field;
     v.selection.bg_fill = p.accent.gamma_multiply(0.35);
     v.selection.stroke = Stroke::new(HAIRLINE, p.accent);
     v.window_corner_radius = CornerRadius::same(10);
@@ -36,7 +39,20 @@ pub fn visuals(p: &Palette) -> Visuals {
     ] {
         w.corner_radius = radius;
     }
+    // Weak text is the text faded toward this fill.
+    v.widgets.noninteractive.weak_bg_fill = p.panel;
+    v.widgets.noninteractive.bg_fill = p.panel;
     v.widgets.noninteractive.bg_stroke = Stroke::new(HAIRLINE, p.border);
+    // Icons and marks of widgets (a check, an arrow), strong text.
+    v.widgets.noninteractive.fg_stroke.color = p.text_weak;
+    for w in [
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+        &mut v.widgets.open,
+    ] {
+        w.fg_stroke.color = p.text;
+    }
     v.widgets.inactive.weak_bg_fill = p.hover;
     v.widgets.inactive.bg_fill = p.hover;
     v.widgets.hovered.weak_bg_fill = p.hover;
@@ -197,6 +213,32 @@ mod tests {
         c.extend(p.gradient);
         c.extend([0.35, 0.5, 0.6].map(|t| p.accent.gamma_multiply(t)));
         c
+    }
+
+    #[test]
+    fn visuals_leave_no_color_to_egui() {
+        use crate::color::rgb;
+        for p in [
+            Palette::from_seed(rgb(0x272822), rgb(0xf8f8f2), rgb(0xa6e22e)),
+            Palette::from_seed(rgb(0xffffff), rgb(0x1e1e1e), rgb(0x0066b8)),
+        ] {
+            let v = visuals(&p);
+            assert_eq!(v.error_fg_color, p.error);
+            assert_eq!(v.warn_fg_color, p.warning);
+            assert_eq!(v.code_bg_color, p.field);
+            let w = &v.widgets;
+            assert_eq!(w.noninteractive.weak_bg_fill, p.panel);
+            assert_eq!(w.noninteractive.bg_fill, p.panel);
+            // Weak text: the text faded toward the panel.
+            assert_eq!(
+                v.weak_text_color(),
+                egui::ecolor::tint_color_towards(p.text, p.panel)
+            );
+            assert_eq!(w.noninteractive.fg_stroke.color, p.text_weak);
+            for state in [&w.inactive, &w.hovered, &w.active, &w.open] {
+                assert_eq!(state.fg_stroke.color, p.text);
+            }
+        }
     }
 
     #[test]

@@ -18,7 +18,7 @@ mod test_util;
 pub mod title_bar;
 pub mod window;
 
-// pub use palette::{Palette, Palettes};
+pub use palette::{Palette, Palettes};
 // pub use style::{chrome_style, fonts, install, visuals};
 // pub use tabs::{TabEvent, TabStrip, TabStripOutput, TabView};
 // pub use title_bar::{TitleBar, WindowLabels};

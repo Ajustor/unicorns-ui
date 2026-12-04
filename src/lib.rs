@@ -21,7 +21,7 @@ pub mod window;
 pub use palette::{Palette, Palettes};
 pub use style::{chrome_style, fonts, install, install_visuals, visuals};
 // pub use tabs::{TabEvent, TabStrip, TabStripOutput, TabView};
-// pub use title_bar::{TitleBar, WindowLabels};
+pub use title_bar::{TitleBar, WindowLabels};
 
 /// Width of lines and outlines.
 pub const HAIRLINE: f32 = 1.0;

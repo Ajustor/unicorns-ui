@@ -201,6 +201,7 @@ mod tests {
             p.night_hover,
             p.chrome_text,
             p.chrome_text_weak,
+            p.close_hover,
             p.text,
             p.text_weak,
             p.accent,

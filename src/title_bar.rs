@@ -176,9 +176,9 @@ pub fn window_buttons(ui: &mut egui::Ui, p: &Palette, labels: &WindowLabels) {
         let (rect, response) = ui.allocate_exact_size(egui::vec2(46.0, height), Sense::click());
         if response.hovered() {
             let fill = if danger {
-                Color32::from_rgb(0xc4, 0x2b, 0x1c)
+                p.close_hover
             } else {
-                Color32::from_white_alpha(36)
+                chrome_hover(p)
             };
             ui.painter().rect_filled(rect, 0.0, fill);
         }
@@ -205,6 +205,12 @@ pub fn window_buttons(ui: &mut egui::Ui, p: &Palette, labels: &WindowLabels) {
     if button(icon::MINUS, labels.minimize, false) {
         ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
     }
+}
+
+/// A window button under the pointer: a see-through tint of the chrome's
+/// text over the gradient.
+fn chrome_hover(p: &Palette) -> Color32 {
+    p.chrome_text.gamma_multiply(36.0 / 255.0)
 }
 
 #[cfg(test)]
@@ -246,6 +252,49 @@ mod tests {
             assert_eq!(mesh.indices.len(), 12);
             let _ = ui;
         });
+    }
+
+    /// The fills painted with the pointer over `at`, the bar drawn with `p`.
+    fn fills_with_pointer_at(p: &Palette, at: impl Fn(Rect) -> egui::Pos2) -> Vec<Color32> {
+        let ctx = egui::Context::default();
+        let mut bar = Rect::NOTHING;
+        frame(&ctx, vec![], |ui| {
+            let top = ui.max_rect();
+            TitleBar::new(p).show(ui, |_| ());
+            bar = Rect::from_min_size(top.min, egui::vec2(top.width(), 36.0));
+        });
+        let at = at(bar);
+        frame(&ctx, vec![crate::test_util::moved(at)], |ui| {
+            TitleBar::new(p).show(ui, |_| ());
+        });
+        let shapes = crate::test_util::shapes(&ctx, vec![crate::test_util::moved(at)], |ui| {
+            TitleBar::new(p).show(ui, |_| ());
+        });
+        crate::test_util::rect_fills(&shapes)
+    }
+
+    #[test]
+    fn window_buttons_light_up_in_the_palettes_colors() {
+        if cfg!(target_os = "macos") {
+            return;
+        }
+        let mut p = Palette::family(egui::Theme::Dark);
+        p.close_hover = Color32::from_rgb(1, 2, 3);
+        p.chrome_text = Color32::from_rgb(0, 200, 0);
+        let close = fills_with_pointer_at(&p, |bar| bar.right_center() - egui::vec2(23.0, 0.0));
+        assert!(close.contains(&p.close_hover), "{close:?}");
+        let minimize =
+            fills_with_pointer_at(&p, |bar| bar.right_center() - egui::vec2(46.0 * 2.5, 0.0));
+        assert!(minimize.contains(&chrome_hover(&p)), "{minimize:?}");
+        assert_eq!(chrome_hover(&p).r(), 0);
+    }
+
+    #[test]
+    fn the_familys_close_button_keeps_its_red() {
+        use crate::color::rgb;
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            assert_eq!(Palette::family(theme).close_hover, rgb(0xc42b1c));
+        }
     }
 
     #[test]

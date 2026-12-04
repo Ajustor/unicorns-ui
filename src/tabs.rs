@@ -89,7 +89,7 @@ impl TabStrip {
                 p.night,
                 p.chrome_text,
                 p.chrome_text_weak,
-                Color32::from_white_alpha(28),
+                gradient_hover(p),
             )
         } else {
             (p.bg, p.text, p.text_weak, p.hover)
@@ -255,6 +255,12 @@ impl TabStrip {
         ui.painter()
             .vline(x, rects[from].y_range(), egui::Stroke::new(3.0_f32, p.cyan));
     }
+}
+
+/// An inactive tab under the pointer on the gradient: a see-through tint
+/// of the chrome's text.
+fn gradient_hover(p: &Palette) -> Color32 {
+    p.chrome_text.gamma_multiply(28.0 / 255.0)
 }
 
 /// Where a tab dragged from index `from` goes when the pointer is at `x`:
@@ -437,6 +443,41 @@ mod tests {
             )
             .expect("the label is drawn");
         assert!(fill < label, "fill at {fill}, label at {label}");
+    }
+
+    #[test]
+    fn a_hovered_tab_on_the_gradient_is_lit_with_the_chrome_text() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip {
+            on_gradient: true,
+            ..TabStrip::new(Id::new("g"))
+        };
+        let mut p = Palette::family(egui::Theme::Dark);
+        p.chrome_text = Color32::from_rgb(0, 200, 0);
+        let tabs: Vec<TabView> = (0..3)
+            .map(|k| TabView {
+                key: k,
+                active: k == 0,
+                label: "tab",
+                icon: None,
+                modified: false,
+                tooltip: None,
+            })
+            .collect();
+        let mut out = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| {
+            out = strip.show(ui, &tabs, &p, |_, _| {}, |_| {});
+        });
+        let at = out.tab_rects[2].left_center() + egui::vec2(20.0, 0.0);
+        frame(&ctx, vec![crate::test_util::moved(at)], |ui| {
+            strip.show(ui, &tabs, &p, |_, _| {}, |_| {});
+        });
+        let shapes = crate::test_util::shapes(&ctx, vec![crate::test_util::moved(at)], |ui| {
+            strip.show(ui, &tabs, &p, |_, _| {}, |_| {});
+        });
+        let fills = crate::test_util::rect_fills(&shapes);
+        assert!(fills.contains(&gradient_hover(&p)), "{fills:?}");
+        assert_eq!(gradient_hover(&p).r(), 0);
     }
 
     /// The texts painted in one frame of the strip, the pointer at `at`.

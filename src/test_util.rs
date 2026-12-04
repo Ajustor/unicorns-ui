@@ -48,3 +48,37 @@ pub fn click<T>(
     });
     out.expect("the body ran")
 }
+
+/// The shapes painted in one frame of `ctx` with `events`, `body` drawn in
+/// a central panel.
+pub fn shapes(
+    ctx: &egui::Context,
+    events: Vec<Event>,
+    mut body: impl FnMut(&mut egui::Ui),
+) -> Vec<egui::Shape> {
+    let input = RawInput {
+        screen_rect: Some(SCREEN),
+        events,
+        ..Default::default()
+    };
+    ctx.run(input, |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| body(ui));
+    })
+    .shapes
+    .into_iter()
+    .map(|s| s.shape)
+    .collect()
+}
+
+/// The fills of the rectangles among `shapes`.
+pub fn rect_fills(shapes: &[egui::Shape]) -> Vec<egui::Color32> {
+    let mut out = Vec::new();
+    for s in shapes {
+        match s {
+            egui::Shape::Rect(r) => out.push(r.fill),
+            egui::Shape::Vec(v) => out.extend(rect_fills(v)),
+            _ => {}
+        }
+    }
+    out
+}

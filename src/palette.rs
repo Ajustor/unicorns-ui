@@ -41,6 +41,8 @@ pub struct Palette {
     pub night_hover: Color32,
     pub chrome_text: Color32,
     pub chrome_text_weak: Color32,
+    /// The window's close button under the pointer, on the chrome.
+    pub close_hover: Color32,
     // Text and accents
     pub text: Color32,
     pub text_weak: Color32,
@@ -61,6 +63,8 @@ const GRADIENT: [Color32; 3] = [rgb(0x3a246e), rgb(0x5b3fa6), rgb(0x2a86a8)];
 const NIGHT: Color32 = rgb(0x241a3d);
 const NIGHT_DEEP: Color32 = rgb(0x171126);
 const NIGHT_HOVER: Color32 = rgb(0x3a2c63);
+/// The close button's red, as on Windows.
+const CLOSE_HOVER: Color32 = rgb(0xc42b1c);
 
 impl Palette {
     /// The family's colors: browsingUnicorns' and sendingUnicorns'.
@@ -72,6 +76,7 @@ impl Palette {
             night_hover: NIGHT_HOVER,
             chrome_text: CHROME_TEXT,
             chrome_text_weak: CHROME_TEXT_WEAK,
+            close_hover: CLOSE_HOVER,
             ..p
         };
         match theme {
@@ -158,6 +163,9 @@ impl Palette {
             night_hover: mix(night, Color32::WHITE, 0.12),
             chrome_text: CHROME_TEXT,
             chrome_text_weak: CHROME_TEXT_WEAK,
+            // The chrome stays dark: the family's red, the chrome's text
+            // kept readable on it.
+            close_hover: darken_until(family.close_hover, CHROME_TEXT, 4.5),
             text: fg,
             text_weak: mix(fg, bg, 0.40),
             accent,
@@ -208,6 +216,7 @@ impl Palette {
             night_hover: k,
             chrome_text: k,
             chrome_text_weak: k,
+            close_hover: k,
             text: k,
             text_weak: k,
             accent: k,

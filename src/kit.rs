@@ -13,11 +13,7 @@ const CARD_GAP: f32 = 10.0;
 /// The fill and border of a card.
 fn card_colors(ui: &egui::Ui) -> (Color32, Color32) {
     let p = Palette::of(ui);
-    if p.dark {
-        (p.bg, p.border)
-    } else {
-        (Color32::WHITE, p.border)
-    }
+    (p.bg, p.border)
 }
 
 /// The accent as text: lighter on the dark theme, to be read.
@@ -35,14 +31,9 @@ pub fn ok_text(ui: &egui::Ui) -> Color32 {
     Palette::of(ui).success
 }
 
-/// A light color made dark enough to be read on the light theme.
+/// `color` made light or dark enough to be read on the panel (4.5:1).
 pub fn readable(ui: &egui::Ui, color: Color32) -> Color32 {
-    if ui.visuals().dark_mode {
-        color
-    } else {
-        let [r, g, b, _] = color.to_array();
-        Color32::from_rgb(r / 2, g / 2, b / 2)
-    }
+    crate::color::readable_on(color, Palette::of(ui).panel, 4.5)
 }
 
 /// A row under the pointer.
@@ -117,8 +108,10 @@ pub fn card_title(ui: &mut egui::Ui, glyph: &str, title: &str, hint: Option<&str
     });
 }
 
-/// A glyph, white on a rounded square of `fill`.
+/// A glyph in the chrome's text, on a rounded square of `fill` (a violet
+/// of the gradient).
 pub fn badge(ui: &mut egui::Ui, glyph: &str, side: f32, fill: Color32) -> Response {
+    let ink = Palette::of(ui).chrome_text;
     let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), Sense::hover());
     ui.painter()
         .rect_filled(rect, CornerRadius::same((side * 0.28) as u8), fill);
@@ -127,7 +120,7 @@ pub fn badge(ui: &mut egui::Ui, glyph: &str, side: f32, fill: Color32) -> Respon
         egui::Align2::CENTER_CENTER,
         glyph,
         egui::FontId::proportional(side * 0.57),
-        Color32::WHITE,
+        ink,
     );
     response
 }
@@ -172,12 +165,12 @@ pub fn list_heading(ui: &mut egui::Ui, text: &str) {
 
 /// A button filled with the accent: the main thing to do.
 pub fn primary_button(ui: &mut egui::Ui, text: impl Into<String>, enabled: bool) -> Response {
-    let accent = Palette::of(ui).gradient[1];
-    let text = RichText::new(text.into()).color(Color32::WHITE).strong();
+    let p = Palette::of(ui);
+    let text = RichText::new(text.into()).color(p.chrome_text).strong();
     ui.add_enabled(
         enabled,
         egui::Button::new(text)
-            .fill(accent)
+            .fill(p.gradient[1])
             .stroke(Stroke::NONE)
             .corner_radius(CornerRadius::same(8)),
     )
@@ -297,7 +290,7 @@ pub fn switch(ui: &mut egui::Ui, on: bool) -> Response {
         egui::lerp(rect.left() + 10.0..=rect.right() - 10.0, how_on),
         rect.center().y,
     );
-    painter.circle_filled(knob, 7.0, Color32::WHITE);
+    painter.circle_filled(knob, 7.0, p.chrome_text);
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -364,8 +357,9 @@ pub fn segmented(ui: &mut egui::Ui, options: &[(&str, &str)], chosen: usize) -> 
 /// One option of a segmented bar.
 fn segment(ui: &mut egui::Ui, width: f32, label: &str, selected: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 28.0), Sense::click());
+    let p = Palette::of(ui);
     let fill = if selected {
-        Palette::of(ui).gradient[1]
+        p.gradient[1]
     } else if response.hovered() {
         ui.visuals().widgets.hovered.weak_bg_fill
     } else {
@@ -373,7 +367,7 @@ fn segment(ui: &mut egui::Ui, width: f32, label: &str, selected: bool) -> Respon
     };
     ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
     let color = if selected {
-        Color32::WHITE
+        p.chrome_text
     } else {
         ui.visuals().text_color()
     };
@@ -431,12 +425,7 @@ pub fn hover_fill(
     let response = add(ui);
     if response.hovered() && response.enabled() {
         let pressed = response.is_pointer_button_down_on();
-        let fill = match (ui.visuals().dark_mode, pressed) {
-            (true, false) => Color32::from_white_alpha(30),
-            (true, true) => Color32::from_white_alpha(56),
-            (false, false) => Color32::from_black_alpha(18),
-            (false, true) => Color32::from_black_alpha(36),
-        };
+        let fill = hover_tint(&Palette::of(ui), pressed);
         ui.painter().set(
             background,
             egui::epaint::RectShape::filled(response.rect.expand(2.0), CornerRadius::same(6), fill),
@@ -444,6 +433,18 @@ pub fn hover_fill(
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     response
+}
+
+/// A see-through tint of the text, over whatever is under a button: lit
+/// under the pointer, more while pressed.
+fn hover_tint(p: &Palette, pressed: bool) -> Color32 {
+    let strength: u8 = match (p.dark, pressed) {
+        (true, false) => 30,
+        (true, true) => 56,
+        (false, false) => 18,
+        (false, true) => 36,
+    };
+    p.text.gamma_multiply(f32::from(strength) / 255.0)
 }
 
 #[cfg(test)]
@@ -522,6 +523,102 @@ mod tests {
         assert_eq!(color_of(&texts, "HEADING"), weak);
         assert_eq!(color_of(&texts, "Nothing here"), weak);
         assert_eq!(color_of(&texts, "hint"), weak);
+    }
+
+    #[test]
+    fn a_light_card_is_filled_with_the_palettes_background() {
+        use crate::color::rgb;
+        let p = Palette::from_seed(rgb(0xfdf6e3), rgb(0x586e75), rgb(0x268bd2));
+        assert!(!p.dark);
+        let ctx = egui::Context::default();
+        crate::install_visuals(
+            &ctx,
+            &crate::Palettes::same(p),
+            egui::ThemePreference::Light,
+        );
+        let shapes = crate::test_util::shapes(&ctx, vec![], |ui| {
+            card_frame(ui, |ui| ui.label("x"));
+        });
+        assert!(
+            crate::test_util::rect_fills(&shapes).contains(&p.bg),
+            "{shapes:?}"
+        );
+    }
+
+    #[test]
+    fn what_sits_on_the_violet_is_the_chrome_text() {
+        let mut p = seeded();
+        p.chrome_text = crate::color::rgb(0x123456);
+        let texts = painted_texts(&crate::Palettes::same(p), true, |ui| {
+            badge(ui, "B", 28.0, p.gradient[1]);
+            primary_button(ui, "Save", true);
+            segmented(ui, &[("S", ""), ("T", "")], 0);
+        });
+        for t in ["B", "Save", "S"] {
+            assert_eq!(color_of(&texts, t), p.chrome_text, "{t}");
+        }
+        let ctx = egui::Context::default();
+        crate::install_visuals(&ctx, &crate::Palettes::same(p), egui::ThemePreference::Dark);
+        let shapes = crate::test_util::shapes(&ctx, vec![], |ui| {
+            switch(ui, true);
+        });
+        assert!(
+            shapes
+                .iter()
+                .any(|s| matches!(s, egui::Shape::Circle(c) if c.fill == p.chrome_text)),
+            "{shapes:?}"
+        );
+    }
+
+    #[test]
+    fn the_hover_fill_is_a_tint_of_the_palettes_text() {
+        let mut p = seeded();
+        p.text = crate::color::rgb(0x00ff00);
+        let ctx = egui::Context::default();
+        crate::install_visuals(&ctx, &crate::Palettes::same(p), egui::ThemePreference::Dark);
+        let mut rect = egui::Rect::NOTHING;
+        crate::test_util::frame(&ctx, vec![], |ui| {
+            rect = icon_button(ui, icon::GEAR, "tip").rect;
+        });
+        let at = rect.center();
+        crate::test_util::frame(&ctx, vec![crate::test_util::moved(at)], |ui| {
+            icon_button(ui, icon::GEAR, "tip");
+        });
+        let shapes = crate::test_util::shapes(&ctx, vec![crate::test_util::moved(at)], |ui| {
+            icon_button(ui, icon::GEAR, "tip");
+        });
+        let fills = crate::test_util::rect_fills(&shapes);
+        assert!(fills.contains(&hover_tint(&p, false)), "{fills:?}");
+        assert_eq!(hover_tint(&p, false).g(), hover_tint(&p, false).a());
+        assert_eq!(hover_tint(&p, false).r(), 0);
+    }
+
+    #[test]
+    fn readable_colors_reach_four_and_a_half_on_the_panel() {
+        use crate::color::{contrast, rgb};
+        for (theme, p) in [
+            (
+                egui::ThemePreference::Light,
+                Palette::family(egui::Theme::Light),
+            ),
+            (
+                egui::ThemePreference::Dark,
+                Palette::family(egui::Theme::Dark),
+            ),
+        ] {
+            let ctx = egui::Context::default();
+            crate::install_visuals(&ctx, &crate::Palettes::family(), theme);
+            crate::test_util::frame(&ctx, vec![], |ui| {
+                for c in [rgb(0xffff00), rgb(0x3a246e), rgb(0x5adcff), Color32::RED] {
+                    let r = readable(ui, c);
+                    assert!(
+                        contrast(r, p.panel) >= 4.5,
+                        "{c:?} -> {r:?} on {:?}",
+                        p.panel
+                    );
+                }
+            });
+        }
     }
 
     #[test]

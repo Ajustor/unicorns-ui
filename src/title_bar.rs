@@ -109,6 +109,8 @@ impl<'a> TitleBar<'a> {
                 .max_rect(room)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
+        // What the app puts there stops short of the window's buttons.
+        middle.set_clip_rect(room.intersect(ui.clip_rect()));
         let out = content(&mut middle);
         if !cfg!(target_os = "macos") {
             let right =
@@ -243,6 +245,20 @@ mod tests {
                 "{room:?}"
             );
         }
+    }
+
+    #[test]
+    fn content_is_clipped_to_its_room() {
+        let ctx = egui::Context::default();
+        let p = Palette::family(egui::Theme::Dark);
+        let (mut room, mut clip) = (Rect::NOTHING, Rect::NOTHING);
+        frame(&ctx, vec![], |ui| {
+            TitleBar::new(&p).show(ui, |ui| {
+                room = ui.max_rect();
+                clip = ui.clip_rect();
+            });
+        });
+        assert!(room.contains_rect(clip), "clip {clip:?} out of {room:?}");
     }
 
     #[test]

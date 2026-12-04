@@ -82,3 +82,66 @@ pub fn rect_fills(shapes: &[egui::Shape]) -> Vec<egui::Color32> {
     }
     out
 }
+
+/// The input of one frame with `events`, on a [`SCREEN`]-sized window.
+pub fn input(events: Vec<Event>) -> RawInput {
+    RawInput {
+        screen_rect: Some(SCREEN),
+        events,
+        ..Default::default()
+    }
+}
+
+/// One frame of `ctx` with `input`, `body` drawn edge to edge (a central
+/// panel without margins); the commands it sent to the window.
+pub fn commands(
+    ctx: &egui::Context,
+    input: RawInput,
+    mut body: impl FnMut(&mut egui::Ui),
+) -> Vec<egui::ViewportCommand> {
+    let mut out = ctx.run(input, |ctx| {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| body(ui));
+    });
+    out.viewport_output
+        .remove(&egui::ViewportId::ROOT)
+        .map(|v| v.commands)
+        .unwrap_or_default()
+}
+
+/// A key pressed.
+pub fn key(key: egui::Key) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// One frame of `ctx` with `events`, `body` drawn in a central panel; all
+/// it put out.
+pub fn output(
+    ctx: &egui::Context,
+    events: Vec<Event>,
+    mut body: impl FnMut(&mut egui::Ui),
+) -> egui::FullOutput {
+    ctx.run(input(events), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| body(ui));
+    })
+}
+
+/// The strokes' colors of the rectangles among `shapes`.
+pub fn rect_strokes(shapes: &[egui::Shape]) -> Vec<egui::Color32> {
+    let mut out = Vec::new();
+    for s in shapes {
+        match s {
+            egui::Shape::Rect(r) => out.push(r.stroke.color),
+            egui::Shape::Vec(v) => out.extend(rect_strokes(v)),
+            _ => {}
+        }
+    }
+    out
+}

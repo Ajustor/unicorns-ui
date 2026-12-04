@@ -7,8 +7,9 @@ use egui::{CursorIcon, ResizeDirection, ViewportCommand};
 /// The border, in points, where the pointer resizes the window.
 pub const BORDER: f32 = 4.0;
 
-/// Corners grab a bit more, to be easy to catch.
-const CORNER: f32 = 12.0;
+/// The bottom corners grab a bit more, to be easy to catch. The top ones
+/// stay as thin as the top edge: the window's buttons sit under them.
+const CORNER: f32 = 8.0;
 
 /// Whether this window is resized by hand: no system frame, not maximized
 /// nor full screen.
@@ -42,43 +43,63 @@ pub fn fullscreen_commands(enter: bool, maximized: bool) -> Vec<ViewportCommand>
 }
 
 /// Over an edge, the resize cursor; pressed there, the system resizes the
-/// window.
+/// window. Call it last in the frame.
+///
+/// The edges are sensed in a layer over the app's, so a press on them is
+/// theirs alone: the widgets under them (the window's buttons, a scroll
+/// bar at the right) are neither clicked nor dragged.
 pub fn resize_edges(ctx: &egui::Context) {
     if !resizable(ctx) {
         return;
     }
-    let Some(pointer) = ctx.input(|i| i.pointer.hover_pos()) else {
-        return;
+    let window = ctx.screen_rect();
+    egui::Area::new(egui::Id::new("unicorns_ui::resize_edges"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(window.min)
+        .constrain(false)
+        .interactable(false)
+        .show(ctx, |ui| {
+            for (direction, rect) in regions(window) {
+                let id = ui.id().with(direction as u8);
+                let response = ui.interact(rect, id, egui::Sense::click_and_drag());
+                if response.hovered() || response.is_pointer_button_down_on() {
+                    ctx.set_cursor_icon(cursor(direction));
+                }
+                if response.is_pointer_button_down_on()
+                    && ctx.input(|i| i.pointer.primary_pressed())
+                {
+                    ctx.send_viewport_cmd(ViewportCommand::BeginResize(direction));
+                }
+            }
+        });
+}
+
+/// Where each edge and corner of `window` is grabbed.
+fn regions(window: egui::Rect) -> [(ResizeDirection, egui::Rect); 8] {
+    use ResizeDirection::*;
+    let (l, r, t, b) = (window.left(), window.right(), window.top(), window.bottom());
+    let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        egui::Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1))
     };
-    let Some(direction) = edge(ctx.screen_rect(), pointer) else {
-        return;
-    };
-    ctx.set_cursor_icon(cursor(direction));
-    if ctx.input(|i| i.pointer.primary_pressed()) {
-        ctx.send_viewport_cmd(ViewportCommand::BeginResize(direction));
-    }
+    [
+        (NorthWest, rect(l, t, l + CORNER, t + BORDER)),
+        (NorthEast, rect(r - CORNER, t, r, t + BORDER)),
+        (SouthWest, rect(l, b - CORNER, l + CORNER, b)),
+        (SouthEast, rect(r - CORNER, b - CORNER, r, b)),
+        (North, rect(l + CORNER, t, r - CORNER, t + BORDER)),
+        (South, rect(l + CORNER, b - BORDER, r - CORNER, b)),
+        (West, rect(l, t + BORDER, l + BORDER, b - CORNER)),
+        (East, rect(r - BORDER, t + BORDER, r, b - CORNER)),
+    ]
 }
 
 /// The edge or corner of `window` under `pointer`, if any.
+#[cfg(test)]
 fn edge(window: egui::Rect, pointer: egui::Pos2) -> Option<ResizeDirection> {
-    let near = |distance: f32, reach: f32| (0.0..reach).contains(&distance);
-    let left = pointer.x - window.left();
-    let right = window.right() - pointer.x;
-    let top = pointer.y - window.top();
-    let bottom = window.bottom() - pointer.y;
-    let (w, e) = (near(left, CORNER), near(right, CORNER));
-    let (n, s) = (near(top, CORNER), near(bottom, CORNER));
-    Some(match () {
-        _ if n && w => ResizeDirection::NorthWest,
-        _ if n && e => ResizeDirection::NorthEast,
-        _ if s && w => ResizeDirection::SouthWest,
-        _ if s && e => ResizeDirection::SouthEast,
-        _ if near(top, BORDER) => ResizeDirection::North,
-        _ if near(bottom, BORDER) => ResizeDirection::South,
-        _ if near(left, BORDER) => ResizeDirection::West,
-        _ if near(right, BORDER) => ResizeDirection::East,
-        _ => return None,
-    })
+    regions(window)
+        .into_iter()
+        .find(|(_, rect)| rect.contains(pointer))
+        .map(|(direction, _)| direction)
 }
 
 fn cursor(direction: ResizeDirection) -> CursorIcon {
@@ -108,8 +129,124 @@ mod tests {
         assert_eq!(at(1.0, 300.0), Some(ResizeDirection::West));
         assert_eq!(at(799.0, 300.0), Some(ResizeDirection::East));
         assert_eq!(at(5.0, 595.0), Some(ResizeDirection::SouthWest));
-        assert_eq!(at(795.0, 8.0), Some(ResizeDirection::NorthEast));
-        assert_eq!(at(400.0, 6.0), None, "corners only grab more");
+        assert_eq!(at(795.0, 594.0), Some(ResizeDirection::SouthEast));
+        assert_eq!(at(795.0, 1.0), Some(ResizeDirection::NorthEast));
+        assert_eq!(at(3.0, 1.0), Some(ResizeDirection::NorthWest));
+        assert_eq!(at(795.0, 6.0), None, "the top corners stay thin");
+        assert_eq!(at(400.0, 6.0), None);
+        assert_eq!(at(400.0, 594.0), None, "the bottom corners only grab more");
+    }
+
+    use crate::test_util::{SCREEN, button, commands, input, moved};
+    use egui::{PointerButton, Pos2, Sense};
+
+    /// What a press then a release at `at` sent to the window (press,
+    /// release), and whether `body` saw a click on the release; `body`
+    /// draws the window's content, `resize_edges` called after it.
+    fn press_and_release(
+        at: Pos2,
+        maximized: bool,
+        mut body: impl FnMut(&mut egui::Ui) -> bool,
+    ) -> (Vec<ViewportCommand>, Vec<ViewportCommand>, bool) {
+        let ctx = egui::Context::default();
+        let with = |events| {
+            let mut i = input(events);
+            let v = i.viewports.entry(egui::ViewportId::ROOT).or_default();
+            v.maximized = Some(maximized);
+            i
+        };
+        let mut clicked = false;
+        let mut run = |events| {
+            commands(&ctx, with(events), |ui| {
+                clicked = body(ui);
+                resize_edges(ui.ctx());
+            })
+        };
+        // The first frames lay the window out; the pointer comes in.
+        run(vec![]);
+        run(vec![moved(at)]);
+        let pressed = run(vec![button(at, PointerButton::Primary, true)]);
+        let released = run(vec![button(at, PointerButton::Primary, false)]);
+        (pressed, released, clicked)
+    }
+
+    fn resizes(commands: &[ViewportCommand]) -> bool {
+        commands
+            .iter()
+            .any(|c| matches!(c, ViewportCommand::BeginResize(_)))
+    }
+
+    /// The title bar, drawn across the window's top; never clicked.
+    fn title_bar(ui: &mut egui::Ui) -> bool {
+        let p = crate::Palette::family(egui::Theme::Dark);
+        crate::TitleBar::new(&p).show(ui, |_| ());
+        false
+    }
+
+    #[test]
+    fn a_press_on_an_edge_resizes_and_clicks_nothing_under_it() {
+        if cfg!(target_os = "macos") {
+            return;
+        }
+        let under = egui::Rect::from_min_size(egui::pos2(300.0, 0.0), egui::vec2(100.0, 40.0));
+        let (pressed, released, clicked) = press_and_release(egui::pos2(350.0, 1.0), false, |ui| {
+            ui.interact(under, egui::Id::new("under"), Sense::click())
+                .clicked()
+        });
+        assert!(
+            pressed.contains(&ViewportCommand::BeginResize(ResizeDirection::North)),
+            "{pressed:?}"
+        );
+        assert!(!clicked, "the button under the edge was clicked");
+        assert!(!resizes(&released), "{released:?}");
+    }
+
+    #[test]
+    fn the_top_edge_over_the_close_button_resizes_and_does_not_close() {
+        if cfg!(target_os = "macos") {
+            return;
+        }
+        let at = egui::pos2(SCREEN.right() - 23.0, 1.0);
+        let (pressed, released, _) = press_and_release(at, false, title_bar);
+        assert!(resizes(&pressed), "{pressed:?}");
+        assert!(!released.contains(&ViewportCommand::Close), "{released:?}");
+    }
+
+    #[test]
+    fn the_close_button_under_the_top_edge_closes() {
+        if cfg!(target_os = "macos") {
+            return;
+        }
+        // Just below the top edge, in the top-right corner's old reach.
+        for at in [
+            egui::pos2(SCREEN.right() - 23.0, BORDER + 1.0),
+            egui::pos2(SCREEN.right() - 6.0, BORDER + 2.0),
+        ] {
+            let (pressed, released, _) = press_and_release(at, false, title_bar);
+            assert!(!resizes(&pressed), "{at:?}: {pressed:?}");
+            assert!(
+                released.contains(&ViewportCommand::Close),
+                "{at:?}: {released:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_press_inside_the_window_sends_nothing() {
+        let (pressed, released, _) = press_and_release(egui::pos2(400.0, 300.0), false, |_| false);
+        assert!(pressed.is_empty(), "{pressed:?}");
+        assert!(released.is_empty(), "{released:?}");
+    }
+
+    #[test]
+    fn a_maximized_window_is_not_resized_and_its_edges_click_through() {
+        let under = egui::Rect::from_min_size(egui::pos2(300.0, 0.0), egui::vec2(100.0, 40.0));
+        let (pressed, _, clicked) = press_and_release(egui::pos2(350.0, 1.0), true, |ui| {
+            ui.interact(under, egui::Id::new("under"), Sense::click())
+                .clicked()
+        });
+        assert!(!resizes(&pressed), "{pressed:?}");
+        assert!(clicked);
     }
 
     #[test]

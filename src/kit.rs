@@ -326,8 +326,11 @@ pub fn switch_row(ui: &mut egui::Ui, text: &str, tip: Option<&str>, on: &mut boo
 }
 
 /// Options side by side in one rounded bar, the chosen one in violet.
-/// Returns the one clicked, if another.
+/// Returns the one clicked, if another; no option draws nothing.
 pub fn segmented(ui: &mut egui::Ui, options: &[(&str, &str)], chosen: usize) -> Option<usize> {
+    if options.is_empty() {
+        return None;
+    }
     let mut picked = None;
     egui::Frame::NONE
         .fill(ui.visuals().extreme_bg_color)
@@ -386,8 +389,11 @@ fn segment(ui: &mut egui::Ui, width: f32, label: &str, selected: bool) -> Respon
 }
 
 /// The panel's views as icons in one bar, each named in its tooltip.
-/// Returns the one clicked, if another.
+/// Returns the one clicked, if another; no view draws nothing.
 pub fn icon_tabs(ui: &mut egui::Ui, tabs: &[(&str, &str, bool)], chosen: usize) -> Option<usize> {
+    if tabs.is_empty() {
+        return None;
+    }
     let cyan = Palette::of(ui).cyan;
     let mut picked = None;
     egui::Frame::NONE
@@ -619,6 +625,17 @@ mod tests {
                 }
             });
         }
+    }
+
+    #[test]
+    fn empty_choices_draw_nothing() {
+        let ctx = egui::Context::default();
+        let bare = crate::test_util::shapes(&ctx, vec![], |_| {});
+        let shapes = crate::test_util::shapes(&ctx, vec![], |ui| {
+            assert_eq!(segmented(ui, &[], 0), None);
+            assert_eq!(icon_tabs(ui, &[], 0), None);
+        });
+        assert_eq!(shapes.len(), bare.len(), "{shapes:?}");
     }
 
     #[test]

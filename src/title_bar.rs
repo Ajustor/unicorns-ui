@@ -125,10 +125,16 @@ impl<'a> TitleBar<'a> {
     }
 }
 
-/// The gradient over `rect`, left to right through `stops`.
+/// The gradient over `rect`, left to right through `stops`: one stop
+/// fills it, none leaves it empty.
 pub fn gradient_mesh(rect: Rect, stops: &[Color32]) -> Mesh {
     let mut mesh = Mesh::default();
-    let last = stops.len().saturating_sub(1).max(1);
+    let stops = match stops {
+        [] => return mesh,
+        [one] => &[*one, *one],
+        many => many,
+    };
+    let last = stops.len() - 1;
     for (i, color) in stops.iter().enumerate() {
         let x = egui::lerp(rect.left()..=rect.right(), i as f32 / last as f32);
         for y in [rect.top(), rect.bottom()] {
@@ -295,6 +301,24 @@ mod tests {
         for theme in [egui::Theme::Dark, egui::Theme::Light] {
             assert_eq!(Palette::family(theme).close_hover, rgb(0xc42b1c));
         }
+    }
+
+    #[test]
+    fn gradient_meshes_are_valid_whatever_the_stops() {
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(90.0, 30.0));
+        let stops = [Color32::RED, Color32::GREEN, Color32::BLUE];
+        for n in 0..=3 {
+            let mesh = gradient_mesh(rect, &stops[..n]);
+            assert!(mesh.is_valid(), "{n} stops");
+            if n > 0 {
+                assert_eq!(mesh.calc_bounds(), rect, "{n} stops");
+            }
+        }
+        // One stop: the rect filled with it.
+        let one = gradient_mesh(rect, &stops[..1]);
+        assert!(one.vertices.iter().all(|v| v.color == Color32::RED));
+        assert_eq!(one.indices.len(), 6);
+        assert!(gradient_mesh(rect, &[]).is_empty());
     }
 
     #[test]

@@ -15,6 +15,8 @@ pub struct TabView<'a> {
     pub label: &'a str,
     /// A Phosphor glyph (or any text) before the label.
     pub icon: Option<&'a str>,
+    /// The icon's color (a file type's); `None`: the tab's text color.
+    pub icon_color: Option<Color32>,
     /// Unsaved: a dot in place of the cross, until the pointer is over it.
     pub modified: bool,
     pub tooltip: Option<&'a str>,
@@ -197,8 +199,10 @@ impl TabStrip {
                         ui.horizontal(|ui| {
                             if let Some(glyph) = tab.icon {
                                 ui.add(
-                                    egui::Label::new(RichText::new(glyph).color(ink))
-                                        .selectable(false),
+                                    egui::Label::new(
+                                        RichText::new(glyph).color(tab.icon_color.unwrap_or(ink)),
+                                    )
+                                    .selectable(false),
                                 );
                             }
                             ui.add(
@@ -316,6 +320,7 @@ mod tests {
                 active: *k == active,
                 label,
                 icon: None,
+                icon_color: None,
                 modified: *k == 1,
                 tooltip: None,
             })
@@ -460,6 +465,7 @@ mod tests {
                 active: k == 0,
                 label: "tab",
                 icon: None,
+                icon_color: None,
                 modified: false,
                 tooltip: None,
             })
@@ -478,6 +484,39 @@ mod tests {
         let fills = crate::test_util::rect_fills(&shapes);
         assert!(fills.contains(&gradient_hover(&p)), "{fills:?}");
         assert_eq!(gradient_hover(&p).r(), 0);
+    }
+
+    #[test]
+    fn the_icon_takes_its_own_color_or_the_tabs() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip::new(Id::new("i"));
+        let p = Palette::family(egui::Theme::Dark);
+        let tab = |key, glyph, icon_color| TabView {
+            key,
+            active: true,
+            label: "tab",
+            icon: Some(glyph),
+            icon_color,
+            modified: false,
+            tooltip: None,
+        };
+        let tabs = [tab(0, "A", Some(Color32::RED)), tab(1, "B", None)];
+        let shapes = crate::test_util::shapes(&ctx, vec![], |ui| {
+            strip.show(ui, &tabs, &p, |_, _| {}, |_| {});
+        });
+        let color_of = |glyph: &str| {
+            shapes
+                .iter()
+                .find_map(|s| match s {
+                    egui::Shape::Text(t) if t.galley.text() == glyph => {
+                        Some(t.galley.job.sections[0].format.color)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{glyph} not painted"))
+        };
+        assert_eq!(color_of("A"), Color32::RED);
+        assert_eq!(color_of("B"), p.text);
     }
 
     /// The texts painted in one frame of the strip, the pointer at `at`.

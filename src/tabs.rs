@@ -205,13 +205,22 @@ impl TabStrip {
                                     .selectable(false),
                                 );
                             }
-                            ui.add(
-                                egui::Label::new(RichText::new(tab.label).color(ink))
-                                    .selectable(false)
-                                    .truncate(),
-                            );
+                            // The cross's room is kept before the label
+                            // takes the rest, the same for the dot.
+                            let cross = cross_width(ui);
+                            let label_room =
+                                (ui.available_width() - cross - ui.spacing().item_spacing.x)
+                                    .max(0.0);
+                            ui.scope(|ui| {
+                                ui.set_max_width(label_room);
+                                ui.add(
+                                    egui::Label::new(RichText::new(tab.label).color(ink))
+                                        .selectable(false)
+                                        .truncate(),
+                                );
+                            });
                             let glyph = if tab.modified && !hovered {
-                                "●"
+                                UNSAVED
                             } else {
                                 icon::X
                             };
@@ -219,7 +228,8 @@ impl TabStrip {
                                 egui::Button::new(
                                     RichText::new(glyph).color(ink.gamma_multiply(0.7)).small(),
                                 )
-                                .frame(false),
+                                .frame(false)
+                                .min_size(egui::vec2(cross, 0.0)),
                             );
                             if close.clicked() {
                                 events.push(TabEvent::Close(tab.key));
@@ -259,6 +269,25 @@ impl TabStrip {
         ui.painter()
             .vline(x, rects[from].y_range(), egui::Stroke::new(3.0_f32, p.cyan));
     }
+}
+
+/// The unsaved tab's dot, in place of the cross.
+const UNSAVED: &str = "●";
+
+/// The width of a tab's cross (or its unsaved dot, the wider of the two).
+fn cross_width(ui: &egui::Ui) -> f32 {
+    let width = |glyph: &str| {
+        egui::WidgetText::from(RichText::new(glyph).small())
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Button,
+            )
+            .size()
+            .x
+    };
+    width(icon::X).max(width(UNSAVED))
 }
 
 /// An inactive tab under the pointer on the gradient: a see-through tint
@@ -376,6 +405,55 @@ mod tests {
         let mut many = TabStripOutput::default();
         frame(&ctx, vec![], |ui| many = run(ui, &strip, &views(8), 0));
         assert!(many.tab_rects[0].width() < few.tab_rects[0].width());
+    }
+
+    #[test]
+    fn shrinking_tabs_fit_in_the_room_with_their_cross() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip {
+            shrink: true,
+            ..TabStrip::new(Id::new("f"))
+        };
+        let tabs = views(12);
+        let mut out = TabStripOutput::default();
+        let mut left = 0.0;
+        let mut width = 0.0;
+        for _ in 0..2 {
+            frame(&ctx, vec![], |ui| {
+                left = ui.max_rect().left();
+                width = ui.available_width();
+                out = run(ui, &strip, &tabs, 0);
+            });
+        }
+        assert_eq!(width, 784.0);
+        let room = left + width - TRAILING;
+        let expected = shrunk_width(width - TRAILING, 12, strip.min_width, strip.max_width);
+        for (i, r) in out.tab_rects.iter().enumerate() {
+            assert!(
+                r.right() <= room + 0.5,
+                "tab {i} ends at {} > {room}",
+                r.right()
+            );
+            assert!(
+                (r.width() - expected).abs() < 0.5,
+                "tab {i}: {} wide",
+                r.width()
+            );
+        }
+    }
+
+    #[test]
+    fn a_long_name_keeps_the_tab_within_its_max_width() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip::new(Id::new("l"));
+        let tabs = vec![(
+            0,
+            "a_very_long_file_name_that_goes_on_and_on_and_on.rs".to_owned(),
+        )];
+        let mut out = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| out = run(ui, &strip, &tabs, 0));
+        let w = out.tab_rects[0].width();
+        assert!(w <= strip.max_width + 0.5, "{w}");
     }
 
     #[test]

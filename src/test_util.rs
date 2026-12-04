@@ -43,6 +43,8 @@ pub fn click<T>(
         body(ui);
     });
     let mut out = None;
-    frame(ctx, vec![button(at, which, false)], |ui| out = Some(body(ui)));
+    frame(ctx, vec![button(at, which, false)], |ui| {
+        out = Some(body(ui))
+    });
     out.expect("the body ran")
 }

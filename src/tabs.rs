@@ -1,1 +1,439 @@
-//! tabs
+//! A row of tabs, on the title bar's gradient or in a panel: the app gives
+//! what each tab shows and gets what was done to them.
+
+use egui::{Color32, CornerRadius, Id, Rect, RichText, ScrollArea, Sense};
+use egui_phosphor::regular as icon;
+
+use crate::palette::Palette;
+
+/// What a tab shows.
+#[derive(Debug, Clone, Copy)]
+pub struct TabView<'a> {
+    /// The app's key for the tab, given back in [`TabEvent`]s.
+    pub key: u64,
+    pub active: bool,
+    pub label: &'a str,
+    /// A Phosphor glyph (or any text) before the label.
+    pub icon: Option<&'a str>,
+    /// Unsaved: a dot in place of the cross, until the pointer is over it.
+    pub modified: bool,
+    pub tooltip: Option<&'a str>,
+}
+
+/// What was done to the tabs this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabEvent {
+    Activate(u64),
+    Close(u64),
+    /// Dragged from index `from` to index `to` (indexes in the slice given).
+    Move {
+        from: usize,
+        to: usize,
+    },
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TabStripOutput {
+    pub events: Vec<TabEvent>,
+    /// Where each tab is, in the order given.
+    pub tab_rects: Vec<Rect>,
+}
+
+/// A row of tabs.
+#[derive(Debug, Clone, Copy)]
+pub struct TabStrip {
+    pub id: Id,
+    /// Tabs share the room down to `min_width` before scrolling (browsing);
+    /// otherwise each keeps its natural width up to `max_width` (Coding).
+    pub shrink: bool,
+    /// On the title bar's gradient (else in a panel, the active tab on `bg`).
+    pub on_gradient: bool,
+    pub min_width: f32,
+    pub max_width: f32,
+}
+
+const TAB_CORNERS: CornerRadius = CornerRadius {
+    nw: 10,
+    ne: 10,
+    sw: 0,
+    se: 0,
+};
+const SPACING: f32 = 3.0;
+/// Room kept right of the tabs for `trailing`.
+const TRAILING: f32 = 36.0;
+
+impl TabStrip {
+    pub fn new(id: Id) -> Self {
+        Self {
+            id,
+            shrink: false,
+            on_gradient: false,
+            min_width: 40.0,
+            max_width: 210.0,
+        }
+    }
+
+    /// Draw `tabs`; `context_menu(ui, key)` fills a tab's right-click menu,
+    /// `trailing` draws after the last tab (a + button, a split button).
+    pub fn show(
+        &self,
+        ui: &mut egui::Ui,
+        tabs: &[TabView],
+        p: &Palette,
+        mut context_menu: impl FnMut(&mut egui::Ui, u64),
+        trailing: impl FnOnce(&mut egui::Ui),
+    ) -> TabStripOutput {
+        let mut out = TabStripOutput::default();
+        let (active_fill, text, weak, hover) = if self.on_gradient {
+            (
+                p.night,
+                p.chrome_text,
+                p.chrome_text_weak,
+                Color32::from_white_alpha(28),
+            )
+        } else {
+            (p.bg, p.text, p.text_weak, p.hover)
+        };
+        let room = (ui.available_width() - TRAILING).max(0.0);
+        let width = self
+            .shrink
+            .then(|| shrunk_width(room, tabs.len(), self.min_width, self.max_width));
+        let newly_active = newly_active(ui, self.id, tabs);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = SPACING;
+            ui.style_mut().always_scroll_the_only_direction = true;
+            ScrollArea::horizontal()
+                .id_salt(self.id)
+                .auto_shrink([true, true])
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .max_width(room)
+                .drag_to_scroll(false)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let mut dragged = None;
+                        for (i, tab) in tabs.iter().enumerate() {
+                            let ink = if tab.active { text } else { weak };
+                            // The hover fill goes under the tab's text, in a
+                            // slot reserved before the tab is drawn.
+                            let under = ui.painter().add(egui::Shape::Noop);
+                            let response =
+                                self.tab(ui, tab, ink, active_fill, width, &mut out.events);
+                            if !tab.active && response.contains_pointer() {
+                                ui.painter().set(
+                                    under,
+                                    egui::epaint::RectShape::filled(
+                                        response.rect,
+                                        TAB_CORNERS,
+                                        hover,
+                                    ),
+                                );
+                            }
+                            if response.clicked() {
+                                out.events.push(TabEvent::Activate(tab.key));
+                            }
+                            if response.middle_clicked() {
+                                out.events.push(TabEvent::Close(tab.key));
+                            }
+                            response.context_menu(|ui| context_menu(ui, tab.key));
+                            let response = match tab.tooltip {
+                                Some(tip) => response.on_hover_text(tip),
+                                None => response,
+                            };
+                            if tab.active && newly_active {
+                                response.scroll_to_me(None);
+                            }
+                            if response.dragged() || response.drag_stopped() {
+                                dragged = Some((i, response.drag_stopped()));
+                            }
+                            out.tab_rects.push(response.rect);
+                        }
+                        if let Some((from, dropped)) = dragged {
+                            self.drag(ui, &out.tab_rects, from, dropped, p, &mut out.events);
+                        }
+                    });
+                });
+            trailing(ui);
+        });
+        out
+    }
+
+    /// One tab: icon, label, the cross (or the unsaved dot).
+    fn tab(
+        &self,
+        ui: &mut egui::Ui,
+        tab: &TabView,
+        ink: Color32,
+        active_fill: Color32,
+        width: Option<f32>,
+        events: &mut Vec<TabEvent>,
+    ) -> egui::Response {
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .id_salt((self.id, tab.key))
+                .sense(Sense::click_and_drag()),
+            |ui| {
+                let fill = if tab.active {
+                    active_fill
+                } else {
+                    Color32::TRANSPARENT
+                };
+                egui::Frame::NONE
+                    .fill(fill)
+                    .corner_radius(TAB_CORNERS)
+                    .inner_margin(egui::Margin {
+                        left: 12,
+                        right: 8,
+                        top: 7,
+                        bottom: 7,
+                    })
+                    .show(ui, |ui| {
+                        match width {
+                            Some(w) => ui.set_width(w - 20.0),
+                            None => ui.set_max_width(self.max_width - 20.0),
+                        }
+                        ui.horizontal(|ui| {
+                            if let Some(glyph) = tab.icon {
+                                ui.add(
+                                    egui::Label::new(RichText::new(glyph).color(ink))
+                                        .selectable(false),
+                                );
+                            }
+                            ui.add(
+                                egui::Label::new(RichText::new(tab.label).color(ink))
+                                    .selectable(false)
+                                    .truncate(),
+                            );
+                            let hovered = ui.rect_contains_pointer(ui.max_rect());
+                            let glyph = if tab.modified && !hovered {
+                                "●"
+                            } else {
+                                icon::X
+                            };
+                            let close = ui.add(
+                                egui::Button::new(
+                                    RichText::new(glyph).color(ink.gamma_multiply(0.7)).small(),
+                                )
+                                .frame(false),
+                            );
+                            if close.clicked() {
+                                events.push(TabEvent::Close(tab.key));
+                            }
+                        });
+                    });
+            },
+        )
+        .response
+    }
+
+    /// A tab being dragged: a bar where it would land; dropped, it moves.
+    fn drag(
+        &self,
+        ui: &egui::Ui,
+        rects: &[Rect],
+        from: usize,
+        dropped: bool,
+        p: &Palette,
+        events: &mut Vec<TabEvent>,
+    ) {
+        let Some(pointer) = ui.ctx().pointer_latest_pos() else {
+            return;
+        };
+        let (slot, to) = drop_slot(rects, from, pointer.x);
+        if to == from {
+            return;
+        }
+        if dropped {
+            events.push(TabEvent::Move { from, to });
+            return;
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        let x = rects
+            .get(slot)
+            .map_or(rects[rects.len() - 1].right() + 1.5, |r| r.left() - 1.5);
+        ui.painter()
+            .vline(x, rects[from].y_range(), egui::Stroke::new(3.0_f32, p.cyan));
+    }
+}
+
+/// Where a tab dragged from index `from` goes when the pointer is at `x`:
+/// the gap it is over (after the tabs whose middle is left of `x`), and its
+/// index once moved there.
+fn drop_slot(rects: &[Rect], from: usize, x: f32) -> (usize, usize) {
+    let slot = rects.iter().filter(|r| r.center().x < x).count();
+    let to = if slot > from { slot - 1 } else { slot };
+    (slot, to)
+}
+
+/// Each tab's width when `tabs` of them share `room`, within bounds.
+fn shrunk_width(room: f32, tabs: usize, min: f32, max: f32) -> f32 {
+    if tabs == 0 {
+        return max;
+    }
+    (room / tabs as f32 - SPACING).clamp(min, max)
+}
+
+/// Whether the active tab changed since the last frame (it is then scrolled
+/// into view, once: the user may scroll away from it).
+fn newly_active(ui: &egui::Ui, id: Id, tabs: &[TabView]) -> bool {
+    let active = tabs.iter().find(|t| t.active).map(|t| t.key);
+    let shown = id.with("active tab");
+    ui.data_mut(|d| {
+        let changed = d.get_temp::<Option<u64>>(shown) != Some(active);
+        d.insert_temp(shown, active);
+        changed
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_util::{click, frame};
+    use egui::PointerButton;
+
+    fn views(n: usize) -> Vec<(u64, String)> {
+        (0..n as u64).map(|k| (k, format!("file_{k}.rs"))).collect()
+    }
+
+    fn run(
+        ui: &mut egui::Ui,
+        strip: &TabStrip,
+        tabs: &[(u64, String)],
+        active: u64,
+    ) -> TabStripOutput {
+        let p = Palette::family(egui::Theme::Dark);
+        let views: Vec<TabView> = tabs
+            .iter()
+            .map(|(k, label)| TabView {
+                key: *k,
+                active: *k == active,
+                label,
+                icon: None,
+                modified: *k == 1,
+                tooltip: None,
+            })
+            .collect();
+        strip.show(ui, &views, &p, |_, _| {}, |_| {})
+    }
+
+    #[test]
+    fn drop_slot_finds_the_gap_and_the_new_index() {
+        let rects: Vec<Rect> = (0..4)
+            .map(|i| {
+                Rect::from_min_size(egui::pos2(i as f32 * 100.0, 0.0), egui::vec2(100.0, 30.0))
+            })
+            .collect();
+        // Tab 0 dragged right of tab 2's middle: lands after tab 2.
+        assert_eq!(drop_slot(&rects, 0, 260.0), (3, 2));
+        // Tab 3 dragged to the far left: first.
+        assert_eq!(drop_slot(&rects, 3, -10.0), (0, 0));
+        // Over itself: no move.
+        assert_eq!(drop_slot(&rects, 1, 150.0), (1, 1));
+    }
+
+    #[test]
+    fn shrunk_width_shares_the_room_within_bounds() {
+        assert_eq!(shrunk_width(1000.0, 2, 40.0, 210.0), 210.0);
+        let w = shrunk_width(600.0, 10, 40.0, 210.0);
+        assert!(w < 210.0 && w > 40.0, "{w}");
+        assert_eq!(shrunk_width(100.0, 50, 40.0, 210.0), 40.0);
+    }
+
+    #[test]
+    fn tabs_that_do_not_shrink_keep_their_width_and_scroll() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip::new(Id::new("t"));
+        let mut few = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| few = run(ui, &strip, &views(3), 0));
+        let mut many = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| many = run(ui, &strip, &views(30), 0));
+        assert_eq!(few.tab_rects[0].width(), many.tab_rects[0].width());
+        // 30 tabs don't fit in 800 points: the strip scrolls.
+        assert!(many.tab_rects.last().unwrap().right() > 800.0);
+    }
+
+    #[test]
+    fn shrinking_tabs_get_narrower() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip {
+            shrink: true,
+            ..TabStrip::new(Id::new("s"))
+        };
+        let mut few = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| few = run(ui, &strip, &views(2), 0));
+        let mut many = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| many = run(ui, &strip, &views(8), 0));
+        assert!(many.tab_rects[0].width() < few.tab_rects[0].width());
+    }
+
+    #[test]
+    fn clicks_activate_and_middle_clicks_close() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip::new(Id::new("c"));
+        let tabs = views(3);
+        let mut layout = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));
+        let second = layout.tab_rects[2].center();
+        let out = click(&ctx, second, PointerButton::Primary, |ui| {
+            run(ui, &strip, &tabs, 0)
+        });
+        assert!(
+            out.events.contains(&TabEvent::Activate(2)),
+            "{:?}",
+            out.events
+        );
+        let out = click(&ctx, second, PointerButton::Middle, |ui| {
+            run(ui, &strip, &tabs, 0)
+        });
+        assert!(out.events.contains(&TabEvent::Close(2)), "{:?}", out.events);
+    }
+
+    #[test]
+    fn the_cross_closes_without_activating() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip::new(Id::new("x"));
+        let tabs = views(3);
+        let mut layout = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));
+        let rect = layout.tab_rects[2];
+        // The cross sits at the right end, inside the 8-point margin.
+        let cross = egui::pos2(rect.right() - 14.0, rect.center().y);
+        let out = click(&ctx, cross, PointerButton::Primary, |ui| {
+            run(ui, &strip, &tabs, 0)
+        });
+        assert_eq!(out.events, vec![TabEvent::Close(2)]);
+    }
+
+    #[test]
+    fn the_hover_fill_is_drawn_under_the_label() {
+        let ctx = egui::Context::default();
+        let strip = TabStrip::new(Id::new("h"));
+        let tabs = views(3);
+        let mut layout = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));
+        let at = layout.tab_rects[2].left_center() + egui::vec2(20.0, 0.0);
+        let input = egui::RawInput {
+            screen_rect: Some(crate::test_util::SCREEN),
+            events: vec![crate::test_util::moved(at)],
+            ..Default::default()
+        };
+        let shapes = ctx
+            .run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    run(ui, &strip, &tabs, 0);
+                });
+            })
+            .shapes;
+        let hover = Palette::family(egui::Theme::Dark).hover;
+        let fill = shapes
+            .iter()
+            .position(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == hover && r.rect == layout.tab_rects[2]))
+            .expect("the hovered tab is filled");
+        let label = shapes
+            .iter()
+            .position(
+                |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "file_2.rs"),
+            )
+            .expect("the label is drawn");
+        assert!(fill < label, "fill at {fill}, label at {label}");
+    }
+}

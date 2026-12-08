@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.2] - 2026-12-08
+
+### Changed
+
+- `TabStrip` tabs are easier to tell apart: an inactive tab has a light
+  fill (the palette's `control`, `control_hover` under the pointer; a
+  faint tint of the chrome's text on the gradient), and the active tab a
+  2pt bar along its top in the accent, at least 3:1 on its fill.
+
 ## [0.2.1] - 2026-12-04
 
 ### Fixed

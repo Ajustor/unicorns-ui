@@ -86,16 +86,18 @@ impl TabStrip {
         trailing: impl FnOnce(&mut egui::Ui),
     ) -> TabStripOutput {
         let mut out = TabStripOutput::default();
-        let (active_fill, text, weak, hover) = if self.on_gradient {
+        let (active_fill, rest, text, weak, hover) = if self.on_gradient {
             (
                 p.night,
+                gradient_rest(p),
                 p.chrome_text,
                 p.chrome_text_weak,
                 gradient_hover(p),
             )
         } else {
-            (p.bg, p.text, p.text_weak, p.hover)
+            (p.bg, p.control, p.text, p.text_weak, p.control_hover)
         };
+        let bar = active_bar(p, self);
         let room = (ui.available_width() - TRAILING).max(0.0);
         let width = self
             .shrink
@@ -115,18 +117,34 @@ impl TabStrip {
                         let mut dragged = None;
                         for (i, tab) in tabs.iter().enumerate() {
                             let ink = if tab.active { text } else { weak };
-                            // The hover fill goes under the tab's text, in a
-                            // slot reserved before the tab is drawn.
+                            // An inactive tab's fill (lit under the pointer)
+                            // goes under its text, in a slot reserved before
+                            // the tab is drawn.
                             let under = ui.painter().add(egui::Shape::Noop);
                             let response =
                                 self.tab(ui, tab, ink, active_fill, width, &mut out.events);
-                            if !tab.active && response.contains_pointer() {
+                            if tab.active {
+                                let r = response.rect;
+                                ui.painter().rect_filled(
+                                    Rect::from_min_max(
+                                        egui::pos2(r.left() + BAR_INSET, r.top()),
+                                        egui::pos2(r.right() - BAR_INSET, r.top() + BAR_HEIGHT),
+                                    ),
+                                    1.0,
+                                    bar,
+                                );
+                            } else {
+                                let fill = if response.contains_pointer() {
+                                    hover
+                                } else {
+                                    rest
+                                };
                                 ui.painter().set(
                                     under,
                                     egui::epaint::RectShape::filled(
                                         response.rect,
                                         TAB_CORNERS,
-                                        hover,
+                                        fill,
                                     ),
                                 );
                             }
@@ -295,6 +313,24 @@ fn cross_width(ui: &egui::Ui) -> f32 {
 fn gradient_hover(p: &Palette) -> Color32 {
     p.chrome_text.gamma_multiply(28.0 / 255.0)
 }
+
+/// An inactive tab at rest on the gradient: a fainter tint, so that each
+/// tab shows where it starts and ends.
+fn gradient_rest(p: &Palette) -> Color32 {
+    p.chrome_text.gamma_multiply(14.0 / 255.0)
+}
+
+/// The active tab's bar along its top: the accent, made to stand out (3:1)
+/// on the tab's fill.
+fn active_bar(p: &Palette, strip: &TabStrip) -> Color32 {
+    let fill = if strip.on_gradient { p.night } else { p.bg };
+    crate::color::readable_on(p.accent, fill, 3.0)
+}
+
+/// The active tab's bar: its height, and how far it stays from the tab's
+/// rounded corners.
+const BAR_HEIGHT: f32 = 2.0;
+const BAR_INSET: f32 = 8.0;
 
 /// Where a tab dragged from index `from` goes when the pointer is at `x`:
 /// the gap it is over (after the tabs whose middle is left of `x`), and its
@@ -562,6 +598,87 @@ mod tests {
         assert_eq!(out.events, vec![TabEvent::Close(2)]);
     }
 
+    /// The shapes of one frame of `strip` over `tabs`, tab 0 active, and
+    /// where its tabs are.
+    fn painted(strip: &TabStrip, p: &Palette) -> (Vec<egui::Shape>, Vec<Rect>) {
+        let ctx = egui::Context::default();
+        let tabs: Vec<TabView> = (0..3)
+            .map(|k| TabView {
+                key: k,
+                active: k == 0,
+                label: "tab",
+                icon: None,
+                icon_color: None,
+                modified: false,
+                tooltip: None,
+            })
+            .collect();
+        let mut out = TabStripOutput::default();
+        frame(&ctx, vec![], |ui| {
+            out = strip.show(ui, &tabs, p, |_, _| {}, |_| {});
+        });
+        let shapes = crate::test_util::shapes(&ctx, vec![], |ui| {
+            strip.show(ui, &tabs, p, |_, _| {}, |_| {});
+        });
+        (shapes, out.tab_rects)
+    }
+
+    fn filled_rects(shapes: &[egui::Shape]) -> Vec<(Rect, Color32)> {
+        shapes
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Rect(r) => Some((r.rect, r.fill)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn inactive_tabs_are_filled_so_each_one_shows() {
+        let p = Palette::family(egui::Theme::Dark);
+        let (shapes, rects) = painted(&TabStrip::new(Id::new("f")), &p);
+        let fills = filled_rects(&shapes);
+        for tab in &rects[1..] {
+            assert!(fills.contains(&(*tab, p.control)), "{tab:?} in {fills:?}");
+        }
+        let strip = TabStrip {
+            on_gradient: true,
+            ..TabStrip::new(Id::new("g"))
+        };
+        let (shapes, rects) = painted(&strip, &p);
+        let fills = filled_rects(&shapes);
+        assert!(fills.contains(&(rects[1], gradient_rest(&p))), "{fills:?}");
+    }
+
+    #[test]
+    fn the_active_tab_has_an_accent_bar_on_top() {
+        for (on_gradient, p) in [
+            (false, Palette::family(egui::Theme::Dark)),
+            (false, Palette::family(egui::Theme::Light)),
+            (true, Palette::family(egui::Theme::Dark)),
+        ] {
+            let strip = TabStrip {
+                on_gradient,
+                ..TabStrip::new(Id::new("a"))
+            };
+            let (shapes, rects) = painted(&strip, &p);
+            let bar = active_bar(&p, &strip);
+            let found = filled_rects(&shapes).into_iter().find(|(r, fill)| {
+                *fill == bar && r.top() == rects[0].top() && r.height() == BAR_HEIGHT
+            });
+            let (r, _) = found.unwrap_or_else(|| panic!("no bar (on_gradient {on_gradient})"));
+            assert!(
+                r.left() > rects[0].left() && r.right() < rects[0].right(),
+                "{r:?}"
+            );
+            let fill = if on_gradient { p.night } else { p.bg };
+            assert!(
+                crate::color::contrast(bar, fill) >= 3.0,
+                "on_gradient {on_gradient}"
+            );
+        }
+    }
+
     #[test]
     fn the_hover_fill_is_drawn_under_the_label() {
         let ctx = egui::Context::default();
@@ -582,7 +699,7 @@ mod tests {
                 });
             })
             .shapes;
-        let hover = Palette::family(egui::Theme::Dark).hover;
+        let hover = Palette::family(egui::Theme::Dark).control_hover;
         let fill = shapes
             .iter()
             .position(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == hover && r.rect == layout.tab_rects[2]))

@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- `Dialog` has browsingUnicorns' look: the panel's color, 16pt corners,
+  a 20pt margin (`dialog::MARGIN`) and a soft shadow over a darker
+  backdrop; an 18pt bold title, with `Dialog::icon` (in the accent, on
+  its left) and `Dialog::subtitle` (faded, under it); bigger buttons. A
+  dialog is 400pt wide by default (was 360).
+- `dialog::buttons` lays them out on the right, the first one added the
+  rightmost: `confirm`'s button is right of Cancel.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

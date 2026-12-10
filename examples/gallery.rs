@@ -120,6 +120,23 @@ enum Open {
     Delete,
     Confirm,
     Progress,
+    // Titles and icons
+    UpdateAvailable,
+    UpdateReady,
+    Pair,
+    DeleteProfile,
+    Imported,
+    Failed,
+}
+
+/// A button of a [`message`] dialog: how it looks.
+#[derive(Debug, Clone, Copy)]
+enum Kind {
+    Primary,
+    Danger,
+    Plain,
+    /// Faded, without a frame: a choice set apart (skip this version).
+    Faded,
 }
 
 /// A tab of the Tabs page's strips.
@@ -500,6 +517,37 @@ impl Gallery {
                 ui.label(RichText::new(&self.last_answer).weak());
             },
         );
+        kit::card(
+            ui,
+            icon::SPARKLE,
+            "Titles and icons",
+            Some("Dialog::icon and Dialog::subtitle: the browser's windows and other questions"),
+            |ui| {
+                let examples = [
+                    (icon::GIFT, "Update available", Open::UpdateAvailable),
+                    (icon::ROCKET_LAUNCH, "Ready to restart", Open::UpdateReady),
+                    (icon::DEVICES, "Pair a device", Open::Pair),
+                    (icon::TRASH, "Delete a profile", Open::DeleteProfile),
+                    (icon::CHECK_CIRCLE, "Done", Open::Imported),
+                    (icon::WARNING_CIRCLE, "Failed", Open::Failed),
+                ];
+                ui.horizontal_wrapped(|ui| {
+                    for (glyph, name, open) in examples {
+                        if ui.button(format!("{glyph}  {name}")).clicked() {
+                            self.open = Some(open);
+                        }
+                    }
+                });
+            },
+        );
+    }
+
+    /// A message dialog answered (`Some`): closed, what was chosen shown.
+    fn answered(&mut self, choice: Option<String>) {
+        if let Some(choice) = choice {
+            self.last_answer = choice;
+            self.open = None;
+        }
     }
 
     /// The dialog open on the Dialogs page, if any.
@@ -568,6 +616,137 @@ impl Gallery {
                     self.open = None;
                 }
             }
+            Open::UpdateAvailable => {
+                let choice = message(
+                    ctx,
+                    "update",
+                    icon::GIFT,
+                    "An update is available",
+                    Some(&format!("0.39.1  {}  0.40.0", icon::ARROW_RIGHT)),
+                    |ui| {
+                        ui.label(RichText::new("In this update").strong());
+                        for line in [
+                            "Dialogs have the family's look",
+                            "A click on a row's title opens it",
+                            "Faster start",
+                        ] {
+                            ui.label(format!("•  {line}"));
+                        }
+                    },
+                    &[
+                        (&format!("{}  Update", icon::ARROW_CIRCLE_UP), Kind::Primary),
+                        ("Later", Kind::Plain),
+                        ("Skip this version", Kind::Faded),
+                    ],
+                );
+                self.answered(choice);
+            }
+            Open::UpdateReady => {
+                let choice = message(
+                    ctx,
+                    "ready",
+                    icon::ROCKET_LAUNCH,
+                    "Ready to install",
+                    Some(&format!("0.39.1  {}  0.40.0", icon::ARROW_RIGHT)),
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(icon::CHECK_CIRCLE)
+                                    .size(18.0)
+                                    .color(kit::ok_text(ui)),
+                            );
+                            ui.label("Version 0.40.0 is downloaded: it applies once restarted.");
+                        });
+                    },
+                    &[
+                        (
+                            &format!("{}  Restart now", icon::ARROW_CLOCKWISE),
+                            Kind::Primary,
+                        ),
+                        ("Later", Kind::Plain),
+                    ],
+                );
+                self.answered(choice);
+            }
+            Open::Pair => {
+                let choice = message(
+                    ctx,
+                    "pair",
+                    icon::DEVICES,
+                    "Pair a device",
+                    Some("Sync your bookmarks and history"),
+                    |ui| {
+                        ui.label("On the other device, open Sync and type this code:");
+                        ui.add_space(6.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                RichText::new("K7Q-4ZP-91M")
+                                    .monospace()
+                                    .size(26.0)
+                                    .color(kit::accent_text(ui)),
+                            );
+                        });
+                        ui.add_space(4.0);
+                        ui.label(RichText::new("It expires in 10 minutes.").small().weak());
+                    },
+                    &[("Done", Kind::Primary), ("Copy the code", Kind::Plain)],
+                );
+                self.answered(choice);
+            }
+            Open::DeleteProfile => {
+                let choice = message(
+                    ctx,
+                    "delete profile",
+                    icon::TRASH,
+                    "Delete this profile?",
+                    Some("Work"),
+                    |ui| {
+                        ui.label(
+                            "Its history, bookmarks, passwords and extensions go with it. \
+                             This can't be undone.",
+                        );
+                    },
+                    &[("Delete", Kind::Danger), ("Cancel", Kind::Plain)],
+                );
+                self.answered(choice);
+            }
+            Open::Imported => {
+                let choice = message(
+                    ctx,
+                    "imported",
+                    icon::CHECK_CIRCLE,
+                    "Bookmarks imported",
+                    Some("From Firefox"),
+                    |ui| {
+                        ui.label("128 bookmarks in 9 folders, and 2 400 pages of history.");
+                    },
+                    &[("OK", Kind::Primary)],
+                );
+                self.answered(choice);
+            }
+            Open::Failed => {
+                let choice = message(
+                    ctx,
+                    "failed",
+                    icon::WARNING_CIRCLE,
+                    "The download failed",
+                    Some("report-2026.pdf"),
+                    |ui| {
+                        ui.label(
+                            RichText::new("The server closed the connection (error 502).")
+                                .color(Palette::of(ui).error),
+                        );
+                    },
+                    &[
+                        (
+                            &format!("{}  Try again", icon::ARROW_CLOCKWISE),
+                            Kind::Primary,
+                        ),
+                        ("Close", Kind::Plain),
+                    ],
+                );
+                self.answered(choice);
+            }
             Open::Progress => {
                 self.progress = (self.progress + ctx.input(|i| i.stable_dt) / 4.0).min(1.0);
                 ctx.request_repaint();
@@ -601,6 +780,49 @@ impl Gallery {
                 }
             }
         }
+    }
+}
+
+/// A dialog with an icon, a title and maybe a subtitle, `body`, then
+/// `buttons` on the right (the first one rightmost). Once answered, which
+/// button (its text) or "Dismissed" (Escape, a click beside it).
+fn message(
+    ctx: &egui::Context,
+    id: &str,
+    glyph: &str,
+    title: &str,
+    subtitle: Option<&str>,
+    body: impl FnOnce(&mut egui::Ui),
+    buttons: &[(&str, Kind)],
+) -> Option<String> {
+    let mut dialog = Dialog::new(id, title).icon(glyph);
+    if let Some(subtitle) = subtitle {
+        dialog = dialog.subtitle(subtitle);
+    }
+    let response = dialog.show(ctx, |ui| {
+        body(ui);
+        dialog::buttons(ui, |ui| {
+            let mut chosen = None;
+            for &(text, kind) in buttons {
+                let response = match kind {
+                    Kind::Primary => kit::primary_button(ui, text, true),
+                    Kind::Danger => kit::danger_button(ui, text, true),
+                    Kind::Plain => ui.button(text),
+                    Kind::Faded => {
+                        ui.add(egui::Button::new(RichText::new(text).weak()).frame(false))
+                    }
+                };
+                if response.clicked() {
+                    chosen = Some(text.to_owned());
+                }
+            }
+            chosen
+        })
+    });
+    match response.inner {
+        Some(chosen) => Some(chosen),
+        None if response.dismissed => Some("Dismissed".to_owned()),
+        None => None,
     }
 }
 

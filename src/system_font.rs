@@ -30,6 +30,11 @@ pub fn candidates() -> Vec<PathBuf> {
             .map(|p| vec![PathBuf::from(p.trim())])
             .unwrap_or_default()
     }
+    // The web: no system's files to read, egui's own font is used.
+    #[cfg(not(any(windows, unix)))]
+    {
+        Vec::new()
+    }
 }
 
 /// The bytes of the first font of `paths` that can be read.

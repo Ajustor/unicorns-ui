@@ -238,7 +238,7 @@ pub fn search_field(ui: &mut egui::Ui, text: &mut String, hint: &str) -> Respons
                 let response = ui.add(
                     TextEdit::singleline(text)
                         .hint_text(hint)
-                        .frame(false)
+                        .frame(egui::Frame::NONE.inner_margin(Margin::symmetric(4, 2)))
                         .desired_width(ui.available_width() - clear),
                 );
                 if !text.is_empty()
@@ -315,9 +315,8 @@ const SWITCH: egui::Vec2 = egui::vec2(36.0, 20.0);
 /// An on/off switch, drawn alone. Returns whether it was clicked.
 pub fn switch(ui: &mut egui::Ui, on: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(SWITCH, Sense::click());
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), on, "")
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), on, ""));
     paint_switch(ui, rect, &response, on);
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -377,7 +376,7 @@ pub fn switch_row(ui: &mut egui::Ui, text: &str, tip: Option<&str>, on: &mut boo
     }
     let value = *on;
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), value, text)
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), value, text)
     });
     let text_pos = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
     ui.painter()
@@ -469,12 +468,7 @@ fn segment_columns(available: f32, min: f32, gap: f32, count: usize) -> usize {
 fn segment(ui: &mut egui::Ui, width: f32, label: &str, selected: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 28.0), Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::SelectableLabel,
-            ui.is_enabled(),
-            selected,
-            label,
-        )
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label)
     });
     let p = Palette::of(ui);
     let fill = if selected {
@@ -493,7 +487,7 @@ fn segment(ui: &mut egui::Ui, width: f32, label: &str, selected: bool) -> Respon
     let mut job = egui::text::LayoutJob::simple_singleline(label.to_owned(), SEGMENT_FONT, color);
     job.wrap =
         egui::text::TextWrapping::truncate_at_width((width - 2.0 * SEGMENT_PADDING).max(0.0));
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, color);
     focus_ring(ui, &response, 8);
@@ -591,8 +585,8 @@ mod tests {
             screen_rect: Some(crate::test_util::SCREEN),
             ..Default::default()
         };
-        ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| body(ui));
+        crate::test_util::run_ui(&ctx, input, |root| {
+            egui::CentralPanel::default().show(root, |ui| body(ui));
         })
         .shapes
         .into_iter()
@@ -889,7 +883,7 @@ mod tests {
                 _ => None,
             })
             .expect("the row gained focus");
-        assert_eq!(info.typ, egui::WidgetType::Checkbox);
+        assert_eq!(info.role, egui::Role::CheckBox);
         assert_eq!(info.selected, Some(true));
         assert_eq!(info.label.as_deref(), Some("Wrap lines"));
         let cyan = Palette::family(egui::Theme::Dark).cyan;

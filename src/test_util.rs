@@ -6,6 +6,18 @@ use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
 
 pub const SCREEN: Rect = Rect::from_min_max(Pos2::ZERO, egui::pos2(800.0, 600.0));
 
+/// One frame of `ctx`, its texture deltas dropped: no renderer takes them,
+/// and egui panics on deltas dropped unapplied.
+pub fn run_ui(
+    ctx: &egui::Context,
+    input: RawInput,
+    body: impl FnMut(&mut egui::Ui),
+) -> egui::FullOutput {
+    let mut out = ctx.run_ui(input, body);
+    out.textures_delta.clear();
+    out
+}
+
 /// One frame of `ctx` with `events`, `body` drawn in a central panel.
 pub fn frame(ctx: &egui::Context, events: Vec<Event>, mut body: impl FnMut(&mut egui::Ui)) {
     let input = RawInput {
@@ -13,8 +25,8 @@ pub fn frame(ctx: &egui::Context, events: Vec<Event>, mut body: impl FnMut(&mut 
         events,
         ..Default::default()
     };
-    let _ = ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| body(ui));
+    let _ = run_ui(ctx, input, |root| {
+        egui::CentralPanel::default().show(root, |ui| body(ui));
     });
 }
 
@@ -61,8 +73,8 @@ pub fn shapes(
         events,
         ..Default::default()
     };
-    ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| body(ui));
+    run_ui(ctx, input, |root| {
+        egui::CentralPanel::default().show(root, |ui| body(ui));
     })
     .shapes
     .into_iter()
@@ -99,10 +111,10 @@ pub fn commands(
     input: RawInput,
     mut body: impl FnMut(&mut egui::Ui),
 ) -> Vec<egui::ViewportCommand> {
-    let mut out = ctx.run(input, |ctx| {
+    let mut out = run_ui(ctx, input, |root| {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show(ctx, |ui| body(ui));
+            .show(root, |ui| body(ui));
     });
     out.viewport_output
         .remove(&egui::ViewportId::ROOT)
@@ -128,8 +140,8 @@ pub fn output(
     events: Vec<Event>,
     mut body: impl FnMut(&mut egui::Ui),
 ) -> egui::FullOutput {
-    ctx.run(input(events), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| body(ui));
+    run_ui(ctx, input(events), |root| {
+        egui::CentralPanel::default().show(root, |ui| body(ui));
     })
 }
 

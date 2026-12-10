@@ -163,7 +163,11 @@ pub fn paint_gradient(painter: &Painter, rect: Rect, stops: &[Color32]) {
 /// `rect`, sensed under what is drawn over it: dragged, it moves the
 /// window; double-clicked, it maximizes or restores it.
 pub fn drag_window_by(ui: &egui::Ui, rect: Rect) {
-    let bar = ui.interact(rect, ui.id().with("title bar"), Sense::click_and_drag());
+    let bar = ui.interact(
+        rect,
+        ui.scope_id().with("title bar"),
+        Sense::click_and_drag(),
+    );
     if bar.double_clicked() {
         let maximized = ui.ctx().input(|i| i.viewport().maximized == Some(true));
         ui.ctx()

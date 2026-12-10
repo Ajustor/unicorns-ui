@@ -269,7 +269,7 @@ impl Palettes {
 }
 
 fn palettes_id() -> egui::Id {
-    egui::Id::new("unicorns-ui palettes")
+    egui::Id::unique("unicorns-ui palettes")
 }
 
 #[cfg(test)]

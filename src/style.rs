@@ -25,7 +25,7 @@ pub fn visuals(p: &Palette) -> Visuals {
     v.hyperlink_color = p.accent;
     v.error_fg_color = p.error;
     v.warn_fg_color = p.warning;
-    v.code_bg_color = p.field;
+    v.code.bg_color = p.field;
     v.selection.bg_fill = p.accent.gamma_multiply(0.35);
     v.selection.stroke = Stroke::new(HAIRLINE, p.accent);
     v.window_corner_radius = CornerRadius::same(10);
@@ -39,8 +39,10 @@ pub fn visuals(p: &Palette) -> Visuals {
     ] {
         w.corner_radius = radius;
     }
-    // Weak text is the text faded toward this fill.
+    // Weak text is the text faded toward this fill, opaque: egui's own
+    // weak text would be the text made translucent.
     v.widgets.noninteractive.weak_bg_fill = p.panel;
+    v.weak_text_color = Some(egui::ecolor::tint_color_towards(p.text, p.panel));
     v.widgets.noninteractive.bg_fill = p.panel;
     v.widgets.noninteractive.bg_stroke = Stroke::new(HAIRLINE, p.border);
     // Icons and marks of widgets (a check, an arrow), strong text.
@@ -83,6 +85,10 @@ pub fn chrome_style(ui: &mut egui::Ui, p: &Palette) {
     let v = ui.visuals_mut();
     *v = visuals(&Palette { dark: true, ..base });
     v.override_text_color = Some(p.chrome_text);
+    v.weak_text_color = Some(egui::ecolor::tint_color_towards(
+        p.chrome_text,
+        v.widgets.noninteractive.weak_bg_fill,
+    ));
     v.panel_fill = p.night;
     v.extreme_bg_color = p.night_deep;
     v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
@@ -248,7 +254,7 @@ mod tests {
             let v = visuals(&p);
             assert_eq!(v.error_fg_color, p.error);
             assert_eq!(v.warn_fg_color, p.warning);
-            assert_eq!(v.code_bg_color, p.field);
+            assert_eq!(v.code.bg_color, p.field);
             let w = &v.widgets;
             assert_eq!(w.noninteractive.weak_bg_fill, p.panel);
             assert_eq!(w.noninteractive.bg_fill, p.panel);
@@ -347,16 +353,16 @@ mod tests {
         let mut ps = Palettes::family();
         ps.dark.panel = Color32::RED;
         install(&ctx, &ps, ThemePreference::Dark);
-        assert_eq!(ctx.style().visuals.panel_fill, Color32::RED);
+        assert_eq!(ctx.global_style().visuals.panel_fill, Color32::RED);
         assert_eq!(Palette::of_ctx(&ctx, Theme::Dark).panel, Color32::RED);
         ctx.set_theme(ThemePreference::Light);
-        assert_eq!(ctx.style().visuals.panel_fill, ps.light.panel);
+        assert_eq!(ctx.global_style().visuals.panel_fill, ps.light.panel);
     }
 
     /// Whether `ctx`'s fonts, after a frame, have the font `name`.
     fn has_font(ctx: &egui::Context, name: &str) -> bool {
         crate::test_util::frame(ctx, vec![], |_| {});
-        ctx.fonts(|f| f.lock().fonts.definitions().font_data.contains_key(name))
+        ctx.fonts(|f| f.definitions().font_data.contains_key(name))
     }
 
     /// The kit's fonts with one of the app's, `mine`.
@@ -398,7 +404,7 @@ mod tests {
         ps.dark.panel = Color32::RED;
         install_visuals(&ctx, &ps, ThemePreference::Dark);
         assert!(has_font(&ctx, "mine"));
-        assert_eq!(ctx.style().visuals.panel_fill, Color32::RED);
+        assert_eq!(ctx.global_style().visuals.panel_fill, Color32::RED);
     }
 
     #[test]

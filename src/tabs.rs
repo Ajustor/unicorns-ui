@@ -111,7 +111,10 @@ impl TabStrip {
                 .auto_shrink([true, true])
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .max_width(room)
-                .drag_to_scroll(false)
+                .scroll_source(egui::scroll_area::ScrollSource {
+                    drag: egui::scroll_area::DragScroll::Never,
+                    ..Default::default()
+                })
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         let mut dragged = None;
@@ -419,7 +422,7 @@ mod tests {
     #[test]
     fn tabs_that_do_not_shrink_keep_their_width_and_scroll() {
         let ctx = egui::Context::default();
-        let strip = TabStrip::new(Id::new("t"));
+        let strip = TabStrip::new(Id::unique("t"));
         let mut few = TabStripOutput::default();
         frame(&ctx, vec![], |ui| few = run(ui, &strip, &views(3), 0));
         let mut many = TabStripOutput::default();
@@ -434,7 +437,7 @@ mod tests {
         let ctx = egui::Context::default();
         let strip = TabStrip {
             shrink: true,
-            ..TabStrip::new(Id::new("s"))
+            ..TabStrip::new(Id::unique("s"))
         };
         let mut few = TabStripOutput::default();
         frame(&ctx, vec![], |ui| few = run(ui, &strip, &views(2), 0));
@@ -448,7 +451,7 @@ mod tests {
         let ctx = egui::Context::default();
         let strip = TabStrip {
             shrink: true,
-            ..TabStrip::new(Id::new("f"))
+            ..TabStrip::new(Id::unique("f"))
         };
         let tabs = views(12);
         let mut out = TabStripOutput::default();
@@ -481,7 +484,7 @@ mod tests {
     #[test]
     fn a_long_name_keeps_the_tab_within_its_max_width() {
         let ctx = egui::Context::default();
-        let strip = TabStrip::new(Id::new("l"));
+        let strip = TabStrip::new(Id::unique("l"));
         let tabs = vec![(
             0,
             "a_very_long_file_name_that_goes_on_and_on_and_on.rs".to_owned(),
@@ -495,7 +498,7 @@ mod tests {
     #[test]
     fn clicks_activate_and_middle_clicks_close() {
         let ctx = egui::Context::default();
-        let strip = TabStrip::new(Id::new("c"));
+        let strip = TabStrip::new(Id::unique("c"));
         let tabs = views(3);
         let mut layout = TabStripOutput::default();
         frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));
@@ -517,7 +520,7 @@ mod tests {
     #[test]
     fn a_right_click_opens_the_menu_of_that_tab() {
         let ctx = egui::Context::default();
-        let strip = TabStrip::new(Id::new("menu"));
+        let strip = TabStrip::new(Id::unique("menu"));
         let p = Palette::family(egui::Theme::Dark);
         let tabs = views(3);
         let views: Vec<TabView> = tabs
@@ -551,7 +554,7 @@ mod tests {
     #[test]
     fn the_newly_active_tab_is_scrolled_into_view() {
         let ctx = egui::Context::default();
-        let strip = TabStrip::new(Id::new("scroll"));
+        let strip = TabStrip::new(Id::unique("scroll"));
         let tabs = views(31);
         let mut left = 0.0;
         let mut out = TabStripOutput::default();
@@ -585,7 +588,7 @@ mod tests {
     #[test]
     fn the_cross_closes_without_activating() {
         let ctx = egui::Context::default();
-        let strip = TabStrip::new(Id::new("x"));
+        let strip = TabStrip::new(Id::unique("x"));
         let tabs = views(3);
         let mut layout = TabStripOutput::default();
         frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));
@@ -636,14 +639,14 @@ mod tests {
     #[test]
     fn inactive_tabs_are_filled_so_each_one_shows() {
         let p = Palette::family(egui::Theme::Dark);
-        let (shapes, rects) = painted(&TabStrip::new(Id::new("f")), &p);
+        let (shapes, rects) = painted(&TabStrip::new(Id::unique("f")), &p);
         let fills = filled_rects(&shapes);
         for tab in &rects[1..] {
             assert!(fills.contains(&(*tab, p.control)), "{tab:?} in {fills:?}");
         }
         let strip = TabStrip {
             on_gradient: true,
-            ..TabStrip::new(Id::new("g"))
+            ..TabStrip::new(Id::unique("g"))
         };
         let (shapes, rects) = painted(&strip, &p);
         let fills = filled_rects(&shapes);
@@ -659,7 +662,7 @@ mod tests {
         ] {
             let strip = TabStrip {
                 on_gradient,
-                ..TabStrip::new(Id::new("a"))
+                ..TabStrip::new(Id::unique("a"))
             };
             let (shapes, rects) = painted(&strip, &p);
             let bar = active_bar(&p, &strip);
@@ -682,7 +685,7 @@ mod tests {
     #[test]
     fn the_hover_fill_is_drawn_under_the_label() {
         let ctx = egui::Context::default();
-        let strip = TabStrip::new(Id::new("h"));
+        let strip = TabStrip::new(Id::unique("h"));
         let tabs = views(3);
         let mut layout = TabStripOutput::default();
         frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));
@@ -692,13 +695,12 @@ mod tests {
             events: vec![crate::test_util::moved(at)],
             ..Default::default()
         };
-        let shapes = ctx
-            .run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    run(ui, &strip, &tabs, 0);
-                });
-            })
-            .shapes;
+        let shapes = crate::test_util::run_ui(&ctx, input, |root| {
+            egui::CentralPanel::default().show(root, |ui| {
+                run(ui, &strip, &tabs, 0);
+            });
+        })
+        .shapes;
         let hover = Palette::family(egui::Theme::Dark).control_hover;
         let fill = shapes
             .iter()
@@ -718,7 +720,7 @@ mod tests {
         let ctx = egui::Context::default();
         let strip = TabStrip {
             on_gradient: true,
-            ..TabStrip::new(Id::new("g"))
+            ..TabStrip::new(Id::unique("g"))
         };
         let mut p = Palette::family(egui::Theme::Dark);
         p.chrome_text = Color32::from_rgb(0, 200, 0);
@@ -752,7 +754,7 @@ mod tests {
     #[test]
     fn the_icon_takes_its_own_color_or_the_tabs() {
         let ctx = egui::Context::default();
-        let strip = TabStrip::new(Id::new("i"));
+        let strip = TabStrip::new(Id::unique("i"));
         let p = Palette::family(egui::Theme::Dark);
         let tab = |key, glyph, icon_color| TabView {
             key,
@@ -794,8 +796,8 @@ mod tests {
             events: vec![crate::test_util::moved(at)],
             ..Default::default()
         };
-        ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        crate::test_util::run_ui(ctx, input, |root| {
+            egui::CentralPanel::default().show(root, |ui| {
                 run(ui, strip, tabs, 0);
             });
         })
@@ -811,7 +813,7 @@ mod tests {
     #[test]
     fn an_unsaved_tab_shows_the_dot_until_the_pointer_is_over_it() {
         let ctx = egui::Context::default();
-        let strip = TabStrip::new(Id::new("d"));
+        let strip = TabStrip::new(Id::unique("d"));
         let tabs = views(3);
         let mut layout = TabStripOutput::default();
         frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));
@@ -855,7 +857,7 @@ mod tests {
     #[test]
     fn dragging_a_tab_past_another_moves_it() {
         let ctx = egui::Context::default();
-        let strip = TabStrip::new(Id::new("m"));
+        let strip = TabStrip::new(Id::unique("m"));
         let tabs = views(3);
         let mut layout = TabStripOutput::default();
         frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));
@@ -873,7 +875,7 @@ mod tests {
     #[test]
     fn dragging_a_tab_over_its_own_slot_does_not_move_it() {
         let ctx = egui::Context::default();
-        let strip = TabStrip::new(Id::new("n"));
+        let strip = TabStrip::new(Id::unique("n"));
         let tabs = views(3);
         let mut layout = TabStripOutput::default();
         frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));

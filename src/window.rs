@@ -52,15 +52,19 @@ pub fn resize_edges(ctx: &egui::Context) {
     if !resizable(ctx) {
         return;
     }
-    let window = ctx.screen_rect();
-    egui::Area::new(egui::Id::new("unicorns_ui::resize_edges"))
+    let window = ctx.viewport_rect();
+    egui::Area::new(egui::Id::unique("unicorns_ui::resize_edges"))
         .order(egui::Order::Foreground)
         .fixed_pos(window.min)
         .constrain(false)
-        .interactable(false)
+        .movable(false)
+        // Interactable, or egui would hit-test nothing in it, the edges
+        // included; its own background only senses the hover, so the rest
+        // of the window clicks through it.
+        .sense(egui::Sense::hover())
         .show(ctx, |ui| {
             for (direction, rect) in regions(window) {
-                let id = ui.id().with(direction as u8);
+                let id = ui.scope_id().with(direction as u8);
                 let response = ui.interact(rect, id, egui::Sense::click_and_drag());
                 if response.hovered() || response.is_pointer_button_down_on() {
                     ctx.set_cursor_icon(cursor(direction));
@@ -190,7 +194,7 @@ mod tests {
         }
         let under = egui::Rect::from_min_size(egui::pos2(300.0, 0.0), egui::vec2(100.0, 40.0));
         let (pressed, released, clicked) = press_and_release(egui::pos2(350.0, 1.0), false, |ui| {
-            ui.interact(under, egui::Id::new("under"), Sense::click())
+            ui.interact(under, egui::Id::unique("under"), Sense::click())
                 .clicked()
         });
         assert!(
@@ -242,7 +246,7 @@ mod tests {
     fn a_maximized_window_is_not_resized_and_its_edges_click_through() {
         let under = egui::Rect::from_min_size(egui::pos2(300.0, 0.0), egui::vec2(100.0, 40.0));
         let (pressed, _, clicked) = press_and_release(egui::pos2(350.0, 1.0), true, |ui| {
-            ui.interact(under, egui::Id::new("under"), Sense::click())
+            ui.interact(under, egui::Id::unique("under"), Sense::click())
                 .clicked()
         });
         assert!(!resizes(&pressed), "{pressed:?}");

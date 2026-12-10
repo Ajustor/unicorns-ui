@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0] - 2026-12-10
+
+### Changed
+
+- egui 0.38 (was 0.31) and egui-phosphor 0.15: the apps move to egui 0.38
+  with the kit. The crate needs Rust 1.95.
+- Weak text keeps its look: the text faded toward the panel, opaque
+  (egui 0.38 would make it translucent).
+
 ## [0.2.2] - 2026-12-08
 
 ### Changed

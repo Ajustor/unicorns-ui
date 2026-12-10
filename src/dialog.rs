@@ -3,9 +3,11 @@
 //! corners and a soft shadow, is centred over a dimmed backdrop that keeps
 //! clicks and keys from the app behind; Escape or a click on the backdrop
 //! dismisses it. Its title is big, an icon in the accent on its left and a
-//! faded subtitle under it if given; its buttons are on the right.
+//! faded subtitle under it if given; its buttons are on the right. With a
+//! banner, the header sits in a band of the gradient's purple across the
+//! window's top, its other colors glowing in it (browsingUnicorns' update window).
 
-use egui::{Color32, Id, Response, RichText};
+use egui::{Color32, CornerRadius, Id, Response, RichText};
 
 use crate::Palette;
 
@@ -25,7 +27,14 @@ pub struct Dialog<'a> {
     icon: Option<&'a str>,
     subtitle: Option<&'a str>,
     width: f32,
+    banner: bool,
 }
+
+/// A banner's height (points).
+pub const BANNER_HEIGHT: f32 = 112.0;
+
+/// The window's corners' radius.
+const RADIUS: u8 = 16;
 
 /// What [`Dialog::show`] gives back: what its closure returned, and
 /// whether the user dismissed the dialog (Escape, or a click on the
@@ -45,6 +54,7 @@ impl<'a> Dialog<'a> {
             icon: None,
             subtitle: None,
             width: 400.0,
+            banner: false,
         }
     }
 
@@ -58,6 +68,15 @@ impl<'a> Dialog<'a> {
     /// file).
     pub fn subtitle(mut self, subtitle: &'a str) -> Self {
         self.subtitle = Some(subtitle);
+        self
+    }
+
+    /// The header (icon, title, subtitle) in a banner across the window's
+    /// top: the gradient's purple (the primary buttons'), its other colors
+    /// glowing in it, the text in the chrome's color and bigger. For a window that announces (an update, a welcome)
+    /// rather than asks.
+    pub fn banner(mut self) -> Self {
+        self.banner = true;
         self
     }
 
@@ -76,8 +95,8 @@ impl<'a> Dialog<'a> {
         let p = Palette::of_ctx(ctx, ctx.theme());
         let frame = egui::Frame::NONE
             .fill(p.panel)
-            .corner_radius(16)
-            .inner_margin(MARGIN)
+            .corner_radius(RADIUS)
+            .inner_margin(if self.banner { 0 } else { MARGIN })
             .shadow(egui::Shadow {
                 offset: [0, 8],
                 blur: 32,
@@ -88,13 +107,25 @@ impl<'a> Dialog<'a> {
             .frame(frame)
             .backdrop_color(Color32::from_black_alpha(150))
             .show(ctx, |ui| {
-                ui.set_width(self.width);
-                // Buttons big enough for a window that asks.
-                ui.spacing_mut().button_padding = egui::vec2(14.0, 7.0);
-                ui.spacing_mut().item_spacing.x = 8.0;
-                self.header(ui);
-                ui.add_space(12.0);
-                body(ui)
+                if !self.banner {
+                    ui.set_width(self.width);
+                    self.header(ui);
+                    ui.add_space(12.0);
+                    return content(ui, body);
+                }
+                ui.set_width(self.width + 2.0 * f32::from(MARGIN));
+                ui.spacing_mut().item_spacing.y = 0.0;
+                self.banner_header(ui);
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin {
+                        top: 16,
+                        ..egui::Margin::same(MARGIN)
+                    })
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = ctx.global_style().spacing.item_spacing.y;
+                        content(ui, body)
+                    })
+                    .inner
             });
         DialogResponse {
             dismissed: modal.should_close(),
@@ -103,7 +134,82 @@ impl<'a> Dialog<'a> {
     }
 }
 
+/// `body`, its buttons big enough for a window that asks.
+fn content<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.spacing_mut().button_padding = egui::vec2(14.0, 7.0);
+    ui.spacing_mut().item_spacing.x = 8.0;
+    body(ui)
+}
+
 impl Dialog<'_> {
+    /// The banner: the gradient's purple, rounded at the top like the
+    /// window, two glows of the gradient's ends in it; the icon on a light
+    /// disc, the title and the subtitle in the chrome's text color.
+    fn banner_header(&self, ui: &mut egui::Ui) {
+        let p = Palette::of(ui);
+        let (rect, _) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), BANNER_HEIGHT),
+            egui::Sense::hover(),
+        );
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(
+            rect,
+            CornerRadius {
+                nw: RADIUS,
+                ne: RADIUS,
+                sw: 0,
+                se: 0,
+            },
+            p.gradient[1],
+        );
+        let [deep, _, cyan] = p.gradient;
+        painter.circle_filled(
+            egui::pos2(rect.right() - 70.0, rect.bottom() + 10.0),
+            62.0,
+            cyan.gamma_multiply(0.3),
+        );
+        painter.circle_filled(
+            egui::pos2(rect.left() + 150.0, rect.bottom() + 40.0),
+            70.0,
+            deep.gamma_multiply(0.3),
+        );
+        let ink = p.chrome_text;
+        let mut text_left = rect.left() + f32::from(MARGIN);
+        if let Some(icon) = self.icon {
+            let center = egui::pos2(rect.left() + 56.0, rect.center().y);
+            painter.circle_filled(center, 30.0, Color32::from_white_alpha(40));
+            painter.text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                icon,
+                egui::FontId::proportional(30.0),
+                ink,
+            );
+            text_left = rect.left() + 100.0;
+        }
+        let title_y = if self.subtitle.is_some() {
+            rect.center().y - 12.0
+        } else {
+            rect.center().y
+        };
+        painter.text(
+            egui::pos2(text_left, title_y),
+            egui::Align2::LEFT_CENTER,
+            self.title,
+            egui::FontId::proportional(20.0),
+            ink,
+        );
+        if let Some(subtitle) = self.subtitle {
+            painter.text(
+                egui::pos2(text_left, rect.center().y + 14.0),
+                egui::Align2::LEFT_CENTER,
+                subtitle,
+                egui::FontId::proportional(14.0),
+                ink.gamma_multiply(0.86),
+            );
+        }
+    }
+
     /// The icon, the title and the subtitle.
     fn header(&self, ui: &mut egui::Ui) {
         let p = Palette::of(ui);
@@ -308,6 +414,48 @@ mod tests {
         assert!(icon.right() <= title.left(), "{icon:?} {title:?}");
         assert!(title.bottom() <= subtitle.top(), "{title:?} {subtitle:?}");
         assert!(subtitle.bottom() < body.top(), "{subtitle:?} {body:?}");
+    }
+
+    #[test]
+    fn a_banner_holds_the_header_across_the_window() {
+        let ctx = egui::Context::default();
+        let show = |ctx: &egui::Context| {
+            Dialog::new("b", "Update")
+                .icon(egui_phosphor::regular::GIFT)
+                .subtitle("1.0  2.0")
+                .width(400.0)
+                .banner()
+                .show(ctx, |ui| (ui.label("Body").rect, ui.available_width()))
+                .inner
+        };
+        frame(&ctx, vec![], show);
+        let ((body, width), texts) = frame(&ctx, vec![], show);
+        let full = run_ui(&ctx, input(vec![]), |root| {
+            show(root.ctx());
+        });
+        // Rounded at the top only, like the window's top.
+        fn banner_of(s: &egui::Shape) -> Option<egui::Rect> {
+            match s {
+                egui::Shape::Rect(r) if r.corner_radius.nw > 0 && r.corner_radius.sw == 0 => {
+                    Some(r.rect)
+                }
+                egui::Shape::Vec(v) => v.iter().find_map(banner_of),
+                _ => None,
+            }
+        }
+        let banner = full
+            .shapes
+            .iter()
+            .find_map(|c| banner_of(&c.shape))
+            .expect("a banner");
+        // Across the whole window, the content as wide as without it.
+        assert_eq!(banner.width(), 400.0 + 2.0 * f32::from(MARGIN));
+        assert_eq!(width, 400.0);
+        let at = |label: &str| texts.iter().find(|(t, _)| t == label).unwrap().1;
+        for label in [egui_phosphor::regular::GIFT, "Update", "1.0  2.0"] {
+            assert!(banner.contains_rect(at(label)), "{label} in {banner:?}");
+        }
+        assert!(banner.bottom() < body.top(), "{banner:?} {body:?}");
     }
 
     #[test]

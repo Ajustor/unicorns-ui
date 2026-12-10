@@ -122,6 +122,8 @@ enum Open {
     Progress,
     // Titles and icons
     UpdateAvailable,
+    /// The same, its header in a banner.
+    UpdateBanner,
     UpdateReady,
     Pair,
     DeleteProfile,
@@ -521,10 +523,13 @@ impl Gallery {
             ui,
             icon::SPARKLE,
             "Titles and icons",
-            Some("Dialog::icon and Dialog::subtitle: the browser's windows and other questions"),
+            Some(
+                "Dialog::icon, Dialog::subtitle, Dialog::banner: the browser's windows and others",
+            ),
             |ui| {
                 let examples = [
                     (icon::GIFT, "Update available", Open::UpdateAvailable),
+                    (icon::GIFT, "In a banner", Open::UpdateBanner),
                     (icon::ROCKET_LAUNCH, "Ready to restart", Open::UpdateReady),
                     (icon::DEVICES, "Pair a device", Open::Pair),
                     (icon::TRASH, "Delete a profile", Open::DeleteProfile),
@@ -616,13 +621,21 @@ impl Gallery {
                     self.open = None;
                 }
             }
-            Open::UpdateAvailable => {
+            Open::UpdateAvailable | Open::UpdateBanner => {
+                let versions = format!("0.39.1  {}  0.40.0", icon::ARROW_RIGHT);
                 let choice = message(
                     ctx,
-                    "update",
-                    icon::GIFT,
-                    "An update is available",
-                    Some(&format!("0.39.1  {}  0.40.0", icon::ARROW_RIGHT)),
+                    {
+                        let dialog = Dialog::new("update", "An update is available")
+                            .icon(icon::GIFT)
+                            .subtitle(&versions)
+                            .width(440.0);
+                        if open == Open::UpdateBanner {
+                            dialog.banner()
+                        } else {
+                            dialog
+                        }
+                    },
                     |ui| {
                         ui.label(RichText::new("In this update").strong());
                         for line in [
@@ -644,10 +657,9 @@ impl Gallery {
             Open::UpdateReady => {
                 let choice = message(
                     ctx,
-                    "ready",
-                    icon::ROCKET_LAUNCH,
-                    "Ready to install",
-                    Some(&format!("0.39.1  {}  0.40.0", icon::ARROW_RIGHT)),
+                    Dialog::new("ready", "Ready to install")
+                        .icon(icon::ROCKET_LAUNCH)
+                        .subtitle(&format!("0.39.1  {}  0.40.0", icon::ARROW_RIGHT)),
                     |ui| {
                         ui.horizontal(|ui| {
                             ui.label(
@@ -671,10 +683,9 @@ impl Gallery {
             Open::Pair => {
                 let choice = message(
                     ctx,
-                    "pair",
-                    icon::DEVICES,
-                    "Pair a device",
-                    Some("Sync your bookmarks and history"),
+                    Dialog::new("pair", "Pair a device")
+                        .icon(icon::DEVICES)
+                        .subtitle("Sync your bookmarks and history"),
                     |ui| {
                         ui.label("On the other device, open Sync and type this code:");
                         ui.add_space(6.0);
@@ -696,10 +707,9 @@ impl Gallery {
             Open::DeleteProfile => {
                 let choice = message(
                     ctx,
-                    "delete profile",
-                    icon::TRASH,
-                    "Delete this profile?",
-                    Some("Work"),
+                    Dialog::new("delete profile", "Delete this profile?")
+                        .icon(icon::TRASH)
+                        .subtitle("Work"),
                     |ui| {
                         ui.label(
                             "Its history, bookmarks, passwords and extensions go with it. \
@@ -713,10 +723,9 @@ impl Gallery {
             Open::Imported => {
                 let choice = message(
                     ctx,
-                    "imported",
-                    icon::CHECK_CIRCLE,
-                    "Bookmarks imported",
-                    Some("From Firefox"),
+                    Dialog::new("imported", "Bookmarks imported")
+                        .icon(icon::CHECK_CIRCLE)
+                        .subtitle("From Firefox"),
                     |ui| {
                         ui.label("128 bookmarks in 9 folders, and 2 400 pages of history.");
                     },
@@ -727,10 +736,9 @@ impl Gallery {
             Open::Failed => {
                 let choice = message(
                     ctx,
-                    "failed",
-                    icon::WARNING_CIRCLE,
-                    "The download failed",
-                    Some("report-2026.pdf"),
+                    Dialog::new("failed", "The download failed")
+                        .icon(icon::WARNING_CIRCLE)
+                        .subtitle("report-2026.pdf"),
                     |ui| {
                         ui.label(
                             RichText::new("The server closed the connection (error 502).")
@@ -783,22 +791,15 @@ impl Gallery {
     }
 }
 
-/// A dialog with an icon, a title and maybe a subtitle, `body`, then
-/// `buttons` on the right (the first one rightmost). Once answered, which
+/// `dialog` (its icon, title, subtitle, banner), `body`, then `buttons` on
+/// the right (the first one rightmost). Once answered, which
 /// button (its text) or "Dismissed" (Escape, a click beside it).
 fn message(
     ctx: &egui::Context,
-    id: &str,
-    glyph: &str,
-    title: &str,
-    subtitle: Option<&str>,
+    dialog: Dialog,
     body: impl FnOnce(&mut egui::Ui),
     buttons: &[(&str, Kind)],
 ) -> Option<String> {
-    let mut dialog = Dialog::new(id, title).icon(glyph);
-    if let Some(subtitle) = subtitle {
-        dialog = dialog.subtitle(subtitle);
-    }
     let response = dialog.show(ctx, |ui| {
         body(ui);
         dialog::buttons(ui, |ui| {

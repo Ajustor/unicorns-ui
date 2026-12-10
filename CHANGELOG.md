@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `Dialog::banner`: the header (icon, title, subtitle) in a band of the
+  gradient's purple across the window's top, its other colors glowing in
+  it (browsingUnicorns' update window). `dialog::BANNER_HEIGHT`.
+- The gallery's Dialogs page: dialogs with a title, an icon, a subtitle or
+  a banner (an update, a restart, pairing, deleting, done, failed).
+
 ## [0.5.1] - 2026-12-10
 
 ### Added

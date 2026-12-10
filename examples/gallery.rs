@@ -1,7 +1,9 @@
 //! Every component of the kit, a page each: `cargo run --example gallery`.
 //!
 //! The window is the apps': no system frame, the gradient title bar (its
-//! tabs are the gallery's pages), resized by its edges.
+//! tabs are the gallery's pages), resized by its edges. Built for the web
+//! (`web/build.sh`), it runs in a page's canvas, the bar without window
+//! buttons.
 
 use egui::{Color32, RichText, ThemePreference};
 use egui_phosphor::regular as icon;
@@ -10,10 +12,20 @@ use unicorns_ui::kit;
 use unicorns_ui::title_bar::TitleBar;
 use unicorns_ui::{Palette, Palettes, TabEvent, TabStrip, TabView};
 
+/// The gallery, its look installed.
+fn gallery(cc: &eframe::CreationContext<'_>) -> Box<dyn eframe::App> {
+    unicorns_ui::install(&cc.egui_ctx, &Palettes::family(), ThemePreference::Dark);
+    Box::new(Gallery::default())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
+        .expect("assets/icon.png is a valid PNG");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("unicorns-ui gallery")
+            .with_icon(icon)
             .with_inner_size([1040.0, 720.0])
             .with_min_inner_size([640.0, 420.0])
             .with_decorations(false)
@@ -23,11 +35,38 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "unicorns-ui gallery",
         options,
-        Box::new(|cc| {
-            unicorns_ui::install(&cc.egui_ctx, &Palettes::family(), ThemePreference::Dark);
-            Ok(Box::new(Gallery::default()))
-        }),
+        Box::new(|cc| Ok(gallery(cc))),
     )
+}
+
+/// On the web: the gallery in the page's `#gallery` canvas.
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    use wasm_bindgen::JsCast as _;
+    wasm_bindgen_futures::spawn_local(async {
+        let document = web_sys::window()
+            .and_then(|w| w.document())
+            .expect("a document");
+        let canvas = document
+            .get_element_by_id("gallery")
+            .expect("a #gallery canvas")
+            .dyn_into::<web_sys::HtmlCanvasElement>()
+            .expect("#gallery is a canvas");
+        let started = eframe::WebRunner::new()
+            .start(
+                canvas,
+                eframe::WebOptions::default(),
+                Box::new(|cc| Ok(gallery(cc))),
+            )
+            .await;
+        // The page's loading text gives way to the gallery, or to the error.
+        if let Some(loading) = document.get_element_by_id("loading") {
+            match started {
+                Ok(()) => loading.remove(),
+                Err(e) => loading.set_text_content(Some(&format!("The gallery failed: {e:?}"))),
+            }
+        }
+    });
 }
 
 /// The gallery's pages.
@@ -195,42 +234,42 @@ impl eframe::App for Gallery {
                     });
             });
         self.dialogs(&ctx);
-        unicorns_ui::window::resize_edges(&ctx);
+        // A page has no window edges to drag.
+        if !cfg!(target_arch = "wasm32") {
+            unicorns_ui::window::resize_edges(&ctx);
+        }
     }
 }
 
 impl Gallery {
-    /// The gradient bar: the pages as tabs on it, the window's buttons.
+    /// The gradient bar: the pages as tabs on it, the window's buttons (in
+    /// a page, the bar alone: the browser has its own).
     fn title_bar(&mut self, ui: &mut egui::Ui, p: &Palette) {
-        TitleBar::new(p).height(40.0).show(ui, |ui| {
-            ui.label(RichText::new("unicorns-ui").strong());
-            ui.add_space(12.0);
-            let views: Vec<TabView> = Page::ALL
-                .iter()
-                .map(|&page| TabView {
-                    key: page as u64,
-                    active: page == self.page,
-                    label: page.name(),
-                    icon: Some(page.glyph()),
-                    icon_color: None,
-                    modified: false,
-                    tooltip: None,
-                })
-                .collect();
-            let strip = TabStrip {
-                on_gradient: true,
-                ..TabStrip::new(egui::Id::unique("gallery pages"))
-            };
-            let out = strip.show(ui, &views, p, |_, _| {}, |_| {});
-            for event in out.events {
-                if let TabEvent::Activate(key) = event {
-                    self.page = Page::ALL[key as usize];
-                }
-            }
-        });
+        if cfg!(target_arch = "wasm32") {
+            let rect = ui.max_rect();
+            unicorns_ui::title_bar::paint_gradient(ui.painter(), rect, &p.gradient);
+            let mut bar = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect.shrink2(egui::vec2(10.0, 0.0)))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            unicorns_ui::chrome_style(&mut bar, p);
+            self.pages(&mut bar, p);
+        } else {
+            TitleBar::new(p)
+                .height(40.0)
+                .show(ui, |ui| self.pages(ui, p));
+        }
     }
 
-    /// The pages, one row each; the theme at the bottom.
+    /// The gallery's name and the page shown (the Tabs page shows the
+    /// strips).
+    fn pages(&mut self, ui: &mut egui::Ui, _p: &Palette) {
+        ui.label(RichText::new("unicorns-ui").strong());
+        ui.label(RichText::new(format!("  {}  {}", self.page.glyph(), self.page.name())).weak());
+    }
+
+    /// The pages, one row each; the theme under them.
     fn sidebar(&mut self, ui: &mut egui::Ui) {
         kit::list_heading(ui, "Components");
         for page in Page::ALL {
@@ -241,14 +280,18 @@ impl Gallery {
                 } else {
                     p.text
                 };
-                ui.label(RichText::new(page.glyph()).size(16.0).color(ink));
-                ui.label(RichText::new(page.name()).color(ink));
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(page.glyph()).size(16.0).color(ink));
+                    ui.label(RichText::new(page.name()).color(ink));
+                });
             });
             if row.clicked() {
                 self.page = page;
             }
         }
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+        ui.add_space(16.0);
+        kit::list_heading(ui, "Theme");
+        {
             let themes = [
                 (icon::MOON, "Dark"),
                 (icon::SUN, "Light"),
@@ -263,8 +306,7 @@ impl Gallery {
                 ][chosen];
                 unicorns_ui::install_visuals(ui.ctx(), &Palettes::family(), theme);
             }
-            ui.label(RichText::new("Theme").weak());
-        });
+        }
     }
 
     fn inputs_page(&mut self, ui: &mut egui::Ui) {
@@ -626,12 +668,17 @@ fn palette_page(ui: &mut egui::Ui) {
     ui.add_space(12.0);
     for (group, colors) in groups {
         kit::list_heading(ui, group);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
-            for &(name, color) in colors {
-                swatch(ui, name, color);
-            }
-        });
+        // As many swatches a row as the width holds (120 wide, 10 apart).
+        let per_row = ((ui.available_width() + 10.0) / 130.0).max(1.0) as usize;
+        for row in colors.chunks(per_row) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                for &(name, color) in row {
+                    swatch(ui, name, color);
+                }
+            });
+            ui.add_space(10.0);
+        }
         ui.add_space(12.0);
     }
 }

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>unicorns-ui gallery</title>
+  <link rel="icon" type="image/png" href="icon.png">
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #241a3d;
+    }
+    /* eframe sizes the canvas to its parent. */
+    #gallery {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      color: #b9b0d8;
+      font: 15px system-ui, sans-serif;
+    }
+    #loading img {
+      width: 96px;
+      height: 96px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gallery"></canvas>
+  <div id="loading">
+    <img src="icon.png" alt="">
+    <span>Loading the gallery…</span>
+  </div>
+  <script type="module">
+    import init from "./pkg/gallery.js";
+    init().catch((e) => {
+      document.querySelector("#loading span").textContent =
+        "The gallery couldn't start: " + e;
+    });
+  </script>
+</body>
+</html>

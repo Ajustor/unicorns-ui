@@ -1,5 +1,7 @@
 # unicorns-ui
 
+<img src="assets/icon.png" alt="" width="96" align="right">
+
 The look shared by the Unicorns apps — browsingUnicorns, sendingUnicorns and
 Coding Unicorns: night purple and cyan, a gradient title bar without the
 system's frame, the system's UI font, Phosphor icons.
@@ -14,6 +16,10 @@ tabs, dialogs), in the apps' frameless window:
 ```sh
 cargo run --example gallery
 ```
+
+The same gallery runs in a web page (WebAssembly): `sh web/build.sh` builds
+it in `web/dist` (see the script for what it needs), and the `Gallery`
+workflow publishes it on GitHub Pages on each push to `main`.
 
 Once at startup (it sets the fonts, reading the system's from disk):
 

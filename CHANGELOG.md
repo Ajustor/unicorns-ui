@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- The gallery in a web page: `web/build.sh` builds it to WebAssembly, the
+  `Gallery` workflow publishes it on GitHub Pages.
+- An icon (`assets/icon.png`, `assets/icon.ico`): the family's unicorn
+  holding a window of components.
+
+### Fixed
+
+- `list_row`: a click on a row's text clicks the row (its text is no
+  longer selectable, which took the click).
+- The crate builds for the web (`wasm32`): no system's font to look for
+  there, egui's own is used.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

@@ -127,7 +127,8 @@ pub fn badge(ui: &mut egui::Ui, glyph: &str, side: f32, fill: Color32) -> Respon
 }
 
 /// A row of a list: `body` laid out across the width, the row lit under
-/// the pointer. Its response is for clicks outside the buttons in `body`.
+/// the pointer. Its response is for clicks outside the buttons in `body`,
+/// its text included (not selectable: a click on it is the row's).
 pub fn list_row(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) -> Response {
     let background = ui.painter().add(egui::Shape::Noop);
     let response = ui
@@ -139,6 +140,7 @@ pub fn list_row(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) -> Response
                     // Rows as tall as their badge and two lines of text,
                     // everything centered in them.
                     ui.spacing_mut().interact_size.y = 32.0;
+                    ui.style_mut().interaction.selectable_labels = false;
                     body(ui);
                 });
         })
@@ -827,6 +829,23 @@ mod tests {
 
     use crate::test_util::{key, output, rect_strokes};
     use egui::Key;
+
+    #[test]
+    fn a_click_on_a_rows_text_clicks_the_row() {
+        let ctx = egui::Context::default();
+        let row = |ui: &mut egui::Ui| {
+            let mut text = egui::Rect::NOTHING;
+            let row = list_row(ui, |ui| {
+                text = ui.label("The Rust Programming Language").rect;
+            });
+            (row.clicked(), text)
+        };
+        let mut text = egui::Rect::NOTHING;
+        frame(&ctx, vec![], |ui| text = row(ui).1);
+        let (clicked, _) =
+            crate::test_util::click(&ctx, text.center(), egui::PointerButton::Primary, row);
+        assert!(clicked);
+    }
 
     /// A context with the family's dark palette installed.
     fn installed() -> egui::Context {

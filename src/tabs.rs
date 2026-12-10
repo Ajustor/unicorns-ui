@@ -593,8 +593,9 @@ mod tests {
         let mut layout = TabStripOutput::default();
         frame(&ctx, vec![], |ui| layout = run(ui, &strip, &tabs, 0));
         let rect = layout.tab_rects[2];
-        // The cross sits at the right end, inside the 8-point margin.
-        let cross = egui::pos2(rect.right() - 14.0, rect.center().y);
+        // The cross ends at the tab's 8-point right margin: 2 points
+        // inside, whatever its font makes its width.
+        let cross = egui::pos2(rect.right() - 10.0, rect.center().y);
         let out = click(&ctx, cross, PointerButton::Primary, |ui| {
             run(ui, &strip, &tabs, 0)
         });

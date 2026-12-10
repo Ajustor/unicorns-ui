@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- A gallery of the components, a page each, in the apps' window:
+  `cargo run --example gallery`.
+
 ### Changed
 
 - `Dialog` has browsingUnicorns' look: the panel's color, 16pt corners,

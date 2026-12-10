@@ -5,7 +5,14 @@ Coding Unicorns: night purple and cyan, a gradient title bar without the
 system's frame, the system's UI font, Phosphor icons.
 
 ```toml
-unicorns-ui = { git = "https://github.com/Ajustor/unicornsUi", tag = "v0.2.0" }
+unicorns-ui = { git = "https://github.com/Ajustor/unicorns-ui", tag = "v0.5.0" }
+```
+
+Every component, a page each (palette, buttons, inputs, cards and lists,
+tabs, dialogs), in the apps' frameless window:
+
+```sh
+cargo run --example gallery
 ```
 
 Once at startup (it sets the fonts, reading the system's from disk):

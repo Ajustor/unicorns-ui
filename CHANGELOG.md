@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0] - 2026-12-10
+
+### Added
+
+- `dialog`: one modal dialog for every question an app asks. `Dialog`
+  draws a title over any content, centred over a dimmed backdrop that
+  keeps clicks and keys from the app; Escape or a click on the backdrop
+  dismisses it (`DialogResponse::dismissed`), and it is never narrower
+  than `dialog::MIN_WIDTH`. `dialog::confirm` asks whether to go ahead
+  (Cancel and a confirm button, focused so Enter confirms);
+  `dialog::buttons` lays out a dialog's buttons.
+
 ## [0.3.0] - 2026-12-10
 
 ### Changed

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.1] - 2026-12-17
+
+### Changed
+
+- Published on crates.io: `unicorns-ui = "0.6"` instead of the git
+  dependency, so that the apps published there (storingUnicorns) can use
+  it.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added
